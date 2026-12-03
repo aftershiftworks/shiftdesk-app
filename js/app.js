@@ -461,6 +461,7 @@
     if (!location.hash) location.hash = '#today';
     render();
     booted = true;
+    bootPushSW();
     window.addEventListener('hashchange', function () { document.body.classList.remove('menu-open'); render(); window.scrollTo(0, 0); });
     if (!serverMode && !cloudMode) probeLocalServer();
   }
@@ -828,21 +829,43 @@
   }
   /* ---------- Phone notifications (Web Push) and deadlines ---------- */
   function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (location.protocol === 'https:' || location.hostname === 'localhost'); }
-  function notifyCardHTML() {
+  function isStandaloneApp() { return !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)); }
+  function isAppleMobile() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+  function bootPushSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  function notifyStatusText() {
+    if (!pushSupported()) return 'Status: not supported here. Open the signed-in https Shift Desk link.';
+    if (isAppleMobile() && !isStandaloneApp()) return 'Status: on iPhone, open Shift Desk from the Home Screen icon, then tap Turn on notifications.';
+    var p2 = Notification.permission;
+    if (p2 === 'granted') return 'Status: allowed on this device.';
+    if (p2 === 'denied') return 'Status: blocked. In iPhone Settings, open Shift Desk and turn Notifications on, then come back.';
+    return 'Status: off. Tap Turn on notifications, then tap Allow.';
+  }
+  function notifyCardHTML(compact) {
     var h = '<div class="card" id="notifyCard"><div class="card-k">' + ic('clock') + 'Phone notifications</div>';
-    var ios = /iPhone|iPad/.test(navigator.userAgent), standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-    if (!cloudMode) h += '<p class="muted">Works on Shift Desk online (the https link), signed in.</p>';
-    else if (ios && !standalone) h += '<p>On iPhone: open the link in Safari, tap Share, then Add to Home Screen. Open Shift Desk from the home screen and come back here to turn notifications on.</p>';
-    else if (!pushSupported()) h += '<p class="muted">This browser cannot get notifications.</p>';
-    else h += '<p>Get a ping for deadlines you set below, low filament, new orders and recaps. Checks every 5 minutes.</p><div class="btn-row"><button class="btn primary" data-act="pushOn">' + (Notification.permission === 'granted' ? 'Turn on for this device again' : 'Allow notifications') + '</button>' + (Notification.permission === 'granted' ? '<button class="btn" data-act="pushTest">Send a test</button>' : '') + '</div><p class="small muted" id="pushStatus">' + (Notification.permission === 'denied' ? 'Blocked in this browser settings. Allow it there first.' : '') + '</p>';
-    h += '<h3 style="margin-top:14px">Deadlines</h3>' + (D.reminders.length ? '<ul class="plain">' + D.reminders.slice().sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); }).map(function (r) { return '<li class="wait-row"><div class="wait-main"><div class="wait-what">' + esc(r.text) + '</div><div class="small muted">' + esc(niceDT(r.at)) + '</div></div><button class="btn sm ghost" data-act="remDel" data-id="' + esc(r.id) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted small">No deadlines set.</p>') +
-      '<form data-form="remSave" class="form-grid"><label class="f"><span>What</span><input class="in" name="text" required placeholder="Batch count due"></label><label class="f"><span>When</span><input class="in" type="datetime-local" name="at" required></label><label class="f"><span>&nbsp;</span><button class="btn" type="submit">Add deadline</button></label></form>';
+    var canAsk = pushSupported();
+    if (canAsk) {
+      h += '<p>Get a ping for deadlines, low filament, new orders and recaps. iPhone only asks after you tap the button.</p>';
+      h += '<div class="btn-row"><button class="btn primary" data-act="pushOn">' + (Notification.permission === 'granted' ? 'Turn on for this device again' : 'Turn on notifications') + '</button>';
+      if (Notification.permission === 'granted') h += '<button class="btn" data-act="pushTest">Send a test</button>';
+      h += '</div>';
+    }
+    h += '<p class="small" id="pushStatus">' + esc(notifyStatusText()) + '</p>';
+    if (!compact) {
+      h += '<h3 style="margin-top:14px">Deadlines</h3>' + (D.reminders.length ? '<ul class="plain">' + D.reminders.slice().sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); }).map(function (r) { return '<li class="wait-row"><div class="wait-main"><div class="wait-what">' + esc(r.text) + '</div><div class="small muted">' + esc(niceDT(r.at)) + '</div></div><button class="btn sm ghost" data-act="remDel" data-id="' + esc(r.id) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted small">No deadlines set.</p>') +
+        '<form data-form="remSave" class="form-grid"><label class="f"><span>What</span><input class="in" name="text" required placeholder="Batch count due"></label><label class="f"><span>When</span><input class="in" type="datetime-local" name="at" required></label><label class="f"><span>&nbsp;</span><button class="btn" type="submit">Add deadline</button></label></form>';
+    }
     return h + '</div>';
   }
   function b64url(s2) { var pad2 = '='.repeat((4 - s2.length % 4) % 4), b = atob((s2 + pad2).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
   function pushStatus(t) { var e = $('#pushStatus'); if (e) e.textContent = t; else toast(t); }
   function pushOn() {
     if (!pushSupported()) return pushStatus('This browser cannot get notifications.');
+    if (isAppleMobile() && !isStandaloneApp()) pushStatus('On iPhone, open Shift Desk from the Home Screen icon, then tap Turn on notifications.');
+    else pushStatus('Asking… tap Allow on the prompt.');
     Notification.requestPermission().then(function (perm) {
       if (perm !== 'granted') return pushStatus('Not allowed. Tap Allow when it asks.');
       return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
@@ -905,6 +928,7 @@
   function pageToday() {
     var t = D.today, total = t.tasks.length, done = t.tasks.filter(function (x) { return x.done; }).length;
     var h = head('Today', niceDate(todayISO()) + ' · ' + done + ' of ' + total + ' done', '<div class="btn-row" style="margin:0">' + toggleHTML('top3Only', ui.top3Only, 'Just the top 3') + toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy') + '</div>');
+    h += notifyCardHTML(true);
     if (t.date && t.date !== todayISO()) h += '<div class="banner">This list was made for ' + niceDate(t.date) + '. Tick what still matters, delete the rest, or ask Grok for a fresh list.</div>';
     if (ui.lowEnergy) {
       var n = nextStep();
