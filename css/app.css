@@ -501,3 +501,21 @@ a.chip{text-decoration:none}.chip.on{border-color:var(--accent);color:var(--text
 }
 button.chip{cursor:pointer;min-height:40px}
 .plan{margin:10px 0;padding:14px 16px}
+/* money plan */
+.money-miles{margin-top:16px}
+.money-miles .card-k{margin-bottom:10px}
+.plan-tiles{margin:12px 0 16px}
+.plan-tile.real{border-color:#6b4a33}
+.plan-big{font-size:26px;font-weight:700;margin:6px 0 4px;color:var(--text)}
+.miles-list{list-style:none;padding:0;margin:14px 0 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.miles-list li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line,#2c2723);border-radius:10px}
+.miles-list li.hit{border-color:var(--accent)}
+.miles-list li .dot{width:10px;height:10px;border-radius:50%;border:2px solid #4a4038;display:inline-block}
+.miles-list li .small{flex-basis:100%;margin-left:18px}
+.must{margin-top:16px}
+.must-list{list-style:none;padding:0;margin:8px 0 0}
+.must-list li{padding:8px 0;border-top:1px solid var(--line,#2c2723)}
+.must-list label{display:flex;gap:10px;align-items:flex-start;min-height:40px;cursor:pointer}
+.must-list input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
+.plan-form{margin:10px 0}
+#moneyPlan table td .small{white-space:nowrap}

@@ -749,7 +749,7 @@
     h += '</div><div class="streak" id="streak">' + ic('flame') + '<div class="streak-n">' + sk.n + '</div><div class="streak-k">' + (sk.n === 1 ? 'day' : 'days') + ' in a row</div><div class="streak-s">' + (sk.any ? (sk.today ? 'Today counts.' : 'Tick one step to keep it going.') : 'Starts with your first tick.') + '</div></div></div>';
     h += '<div class="prog" id="dayProgress"><div class="prog-track"><i class="prog-fill" style="width:' + pr.pct + '%"></i>' +
       [25, 50, 75, 100].map(function (a) { return '<span class="prog-mark' + (pr.pct >= a ? ' hit' : '') + '" style="left:' + a + '%"></span>'; }).join('') + '</div>' +
-      '<div class="prog-row"><span class="prog-msg" id="milestone">' + esc(pr.m.text) + '</span><span class="prog-n">' + pr.dn + ' of ' + pr.tot + ' steps · ' + pr.pct + '%</span></div></div>' + chanceHTML(true);
+      '<div class="prog-row"><span class="prog-msg" id="milestone">' + esc(pr.m.text) + '</span><span class="prog-n">' + pr.dn + ' of ' + pr.tot + ' steps · ' + pr.pct + '%</span></div></div>' + chanceHTML(true) + moneyMilesHTML(true);
     return h + '</div>';
   }
   function winsList() {
@@ -1197,9 +1197,10 @@
       f.perDay = ins.length / spanDays; f.expSales = Math.min(f.perDay * daysLeft, ready + coming);
       f.expected = inMonth + f.expSales * avgSale;
     }
-    var g = num(D.money.goal);
+    var gn = goalNow(now), g = gn ? gn.v : null, P = planOf();
+    f.planAov = P ? num(P.scen.real.aov) : null; f.goalOwn = gn ? gn.own : false; f.goalProfit = gn ? gn.profit : null;
     if (isNum(g) && g > 0) {
-      f.goal = g; f.need = Math.max(0, Math.ceil((g - inMonth) / (avgSale || listPrice || 80)));
+      f.goal = g; f.need = Math.max(0, Math.ceil((g - inMonth) / (avgSale || f.planAov || listPrice || 80)));
       if (f.enough) {
         var lam = f.perDay * daysLeft, p = 0, term = Math.exp(-lam);
         for (var k = 0; k < f.need; k++) { p += term; term = term * lam / (k + 1); }
@@ -1208,14 +1209,97 @@
     }
     return f;
   }
+
+  /* ---------- Money plan (8 weeks). Inputs live in D.money.plan so Mike can edit them. Every number is EST. ---------- */
+  var PLAN_KEYS = ['cons', 'real', 'stretch'];
+  function planOf() { var P = D.money.plan; return P && P.scen && P.weeks && P.weeks.length ? P : null; }
+  function dDays(a, b) { return Math.round((parseISO(b) - parseISO(a)) / 86400000) + 1; }
+  function planCalc() {
+    var P = planOf(); if (!P) return null;
+    var out = { weeks: [], months: {}, tot: {} }, n = P.weeks.length;
+    PLAN_KEYS.forEach(function (k) { out.tot[k] = { visits: 0, orders: 0, rev: 0, profit: 0 }; });
+    P.weeks.forEach(function (w, i) {
+      var days = dDays(w.start, w.end), row = { n: i + 1, start: w.start, end: w.end, days: days };
+      PLAN_KEYS.forEach(function (k) {
+        var S = P.scen[k], v1 = num(S.v1) || 0, v8 = num(S.v8) || 0;
+        var visits = (v1 + (v8 - v1) * (n > 1 ? i / (n - 1) : 0)) * days / 7;
+        var orders = Math.min((num(S.cap) || 0) * days / 7, visits * (num(S.conv) || 0) / 100);
+        var r = { visits: visits, orders: orders, rev: orders * (num(S.aov) || 0), profit: orders * (num(S.ppo) || 0) };
+        row[k] = r; ['visits', 'orders', 'rev', 'profit'].forEach(function (f) { out.tot[k][f] += r[f]; });
+        for (var d = 0; d < days; d++) {
+          var dt = parseISO(w.start); dt.setDate(dt.getDate() + d);
+          var mk = dt.getFullYear() + '-' + pad(dt.getMonth() + 1);
+          out.months[mk] = out.months[mk] || {}; var m = out.months[mk][k] = out.months[mk][k] || { orders: 0, rev: 0, profit: 0 };
+          m.orders += r.orders / days; m.rev += r.rev / days; m.profit += r.profit / days;
+        }
+      });
+      out.weeks.push(row);
+    });
+    return out;
+  }
+  function planActual() {
+    var P = planOf(), st = P ? parseISO(P.start) : new Date(0), o = 0, inn = 0, outv = 0;
+    D.money.entries.forEach(function (e) { var d = parseISO(e.date); if (d < st) return; var a = num(e.amount) || 0; if (e.type === 'in') { inn += a; if (/sale/i.test(e.category || '')) o++; } else outv += a; });
+    return { orders: o, rev: inn, profit: inn - outv };
+  }
+  function planMonthTarget(now) {
+    var c = planCalc(); if (!c) return null; var mk = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+    return c.months[mk] ? c.months[mk].real : null;
+  }
+  function goalNow(now) {
+    var g = num(D.money.goal); if (isNum(g) && g > 0) return { v: g, own: true };
+    var t = planMonthTarget(now || new Date()); return t && t.rev > 0 ? { v: Math.round(t.rev), own: false, profit: Math.round(t.profit) } : null;
+  }
+  function mileHit(m, a) { return (m.k === 'orders' ? a.orders : m.k === 'profit' ? a.profit : a.rev) >= m.at; }
+  function mileWeek(m, c) {
+    var cum = { orders: 0, rev: 0, profit: 0 };
+    for (var i = 0; i < c.weeks.length; i++) { var r = c.weeks[i].real; cum.orders += r.orders; cum.rev += r.rev; cum.profit += r.profit; if (mileHit(m, cum)) return c.weeks[i]; }
+    return null;
+  }
+  function moneyMilesHTML(compact) {
+    var P = planOf(); if (!P || !(P.milestones || []).length) return '';
+    var c = planCalc(), a = planActual(), ms = P.milestones, hit = ms.filter(function (m) { return mileHit(m, a); }).length;
+    var next = ms.filter(function (m) { return !mileHit(m, a); })[0], nw = next ? mileWeek(next, c) : null;
+    var pct = Math.round(100 * hit / ms.length);
+    var h = '<div class="prog money-miles" id="moneyMiles"><div class="card-k">' + ic('money') + 'Money milestones <span class="tag est">EST</span></div><div class="prog-track"><i class="prog-fill" style="width:' + pct + '%"></i>' +
+      ms.map(function (m, i) { return '<span class="prog-mark' + (mileHit(m, a) ? ' hit' : '') + '" style="left:' + Math.round(100 * (i + 1) / ms.length) + '%" title="' + esc(m.text) + '"></span>'; }).join('') + '</div>' +
+      '<div class="prog-row"><span class="prog-msg" id="moneyNext">' + (next ? 'Next: ' + esc(next.text) + (nw ? '. Realistic plan gets there the week of ' + esc(niceDay(nw.start)) + '.' : '. Past the realistic plan, stretch only.') : 'Every milestone hit. Time for a bigger plan.') + '</span><span class="prog-n">' + hit + ' of ' + ms.length + '</span></div>';
+    if (!compact) h += '<ul class="miles-list">' + ms.map(function (m) { var w = mileWeek(m, c), ok = mileHit(m, a); return '<li class="' + (ok ? 'hit' : '') + '">' + (ok ? ic('check') : '<span class="dot"></span>') + '<b>' + esc(m.text) + '</b><span class="muted small">' + (ok ? 'Done' : w ? 'Plan: week of ' + esc(niceDay(w.start)) : 'Stretch only') + '</span></li>'; }).join('') + '</ul><div class="small muted">Counts only real money you log here from ' + esc(niceDay(P.start)) + ' on. So far: ' + a.orders + ' sales, ' + money(a.rev) + ' in, ' + money(a.profit) + ' in minus out.</div>';
+    return h + '</div>';
+  }
+  function niceDay(iso) { var d = parseISO(iso); return d.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+  function r0(x) { return x >= 10 ? String(Math.round(x)) : x.toFixed(1); }
+  function moneyPlanHTML() {
+    var P = planOf(), h = '<section class="section" id="moneyPlan"><div class="section-title"><h2>8 week money plan <span class="tag est">EST</span></h2><span class="muted small">' + (P ? esc(niceDay(P.start)) + ' to ' + esc(niceDay(P.end)) : '') + '</span></div>';
+    if (!P) return h + '<div class="empty">No plan loaded yet. Grok writes it into the shared data.</div></section>';
+    var c = planCalc(), a = planActual();
+    h += '<p class="small muted">' + esc(P.summary || '') + '</p><div class="grid3 plan-tiles">' + PLAN_KEYS.map(function (k) { var S = P.scen[k], t = c.tot[k];
+      return '<div class="card plan-tile ' + k + '" id="plan-' + k + '"><div class="card-k">' + esc(S.label) + '</div><div class="plan-big">' + money(Math.round(t.profit)) + ' <span class="small muted">profit</span></div><div class="small muted">' + r0(t.orders) + ' orders · ' + money(Math.round(t.rev)) + ' in · ' + Math.round(t.visits) + ' visits over 8 weeks</div></div>'; }).join('') + '</div>';
+    var mks = Object.keys(c.months).sort();
+    h += '<div class="table-wrap"><table id="planMonths"><thead><tr><th>Month</th>' + PLAN_KEYS.map(function (k) { return '<th class="num">' + esc(P.scen[k].label) + '</th>'; }).join('') + '</tr></thead><tbody>' + mks.map(function (mk) {
+      var d = parseISO(mk + '-01'), nm = d.toLocaleDateString([], { month: 'long', year: 'numeric' });
+      return '<tr><td>' + esc(nm) + '</td>' + PLAN_KEYS.map(function (k) { var m = c.months[mk][k]; return '<td class="num"><b>' + money(Math.round(m.profit)) + '</b> profit<div class="small muted">' + r0(m.orders) + ' orders · ' + money(Math.round(m.rev)) + ' in</div></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    h += '<details class="mini" id="planWeeksBox"><summary>Week by week</summary><div class="table-wrap"><table id="planWeeks"><thead><tr><th>Week</th>' + PLAN_KEYS.map(function (k) { return '<th class="num">' + esc(P.scen[k].label) + '</th>'; }).join('') + '</tr></thead><tbody>' + c.weeks.map(function (w) {
+      return '<tr><td class="nowrap">' + w.n + '. ' + esc(niceDay(w.start)) + ' to ' + esc(niceDay(w.end)) + '</td>' + PLAN_KEYS.map(function (k) { var r = w[k]; return '<td class="num"><b>' + money(Math.round(r.profit)) + '</b><div class="small muted">' + Math.round(r.visits) + ' visits · ' + r0(r.orders) + ' orders · ' + money(Math.round(r.rev)) + ' in</div></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></details>';
+    h += moneyMilesHTML(false);
+    h += '<div class="card must" id="mustTrue"><div class="card-k">' + ic('check') + 'What has to be true</div><p class="small muted">The realistic plan only works if these happen. Tick them as they do.</p><ul class="must-list">' + (P.must || []).map(function (m) {
+      return '<li><label><input type="checkbox" data-change="planMust" data-id="' + esc(m.id) + '"' + (m.done ? ' checked' : '') + '> <span>' + esc(m.text) + '</span></label></li>'; }).join('') + '</ul></div>';
+    h += '<details class="mini" id="planInputs"><summary>Change the numbers</summary><p class="small muted">Visits go up in a straight line from week 1 to week 8. Orders = visits x conversion, never more than what you can build a week. Profit per order is after postage, supplies, parts and fees.</p>' + PLAN_KEYS.map(function (k) { var S = P.scen[k];
+      return '<form data-form="planEdit" data-id="' + k + '" class="form-grid card plan-form"><div class="card-k" style="grid-column:1/-1">' + esc(S.label) + '</div>' +
+        [['v1', 'Visits a week, week 1'], ['v8', 'Visits a week, week 8'], ['conv', 'Conversion (%)'], ['aov', 'Average order ($)'], ['ppo', 'Profit per order ($)'], ['cap', 'Most you can build a week']].map(function (f) {
+          return '<label class="f"><span>' + f[1] + '</span><input class="in" name="' + f[0] + '" inputmode="decimal" value="' + esc(String(S[f[0]])) + '"></label>'; }).join('') +
+        '<label class="f"><span>&nbsp;</span><button class="btn" type="submit">Save</button></label>' + (S.why ? '<div class="small muted" style="grid-column:1/-1">' + esc(S.why) + '</div>' : '') + '</form>'; }).join('') + '</details>';
+    h += '<details class="mini" id="planSources"><summary>Where the numbers come from</summary><ul class="small muted">' + (P.sources || []).map(function (x) { return '<li>' + esc(x.text) + (x.url ? ' <a href="' + esc(x.url) + '" target="_blank" rel="noopener">source</a>' : '') + '</li>'; }).join('') + '</ul>' + (P.unknowns && P.unknowns.length ? '<div class="small"><b>Unknown, needs Mike</b></div><ul class="small muted">' + P.unknowns.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '<div class="small muted">Made ' + esc(P.made || '') + ' by ' + esc(P.by || 'Grok') + '. Estimates, not promises.</div></details>';
+    return h + '</section>';
+  }
   function chanceHTML(compact) {
     var f = forecast(), byTxt = f.by.toLocaleDateString([], { month: 'short', day: 'numeric' });
     var h = '<div class="chance" id="chance"><div class="card-k">' + ic('flame') + 'Money target <span class="tag est">EST</span></div>';
     if (!f.goal) h += '<div class="chance-v">No target set yet.</div><div class="small muted">Set your own number on <a href="#money">Money</a>. Logged so far this month: ' + money(f.inMonth) + '.</div>';
     else {
-      h += '<div class="chance-v"><b>' + money(f.inMonth) + '</b> of <b>' + money(f.goal) + '</b> by ' + esc(byTxt) + '</div>';
+      h += '<div class="chance-v"><b>' + money(f.inMonth) + '</b> of <b>' + money(f.goal) + '</b> in by ' + esc(byTxt) + '</div>' + (f.goalOwn ? '' : '<div class="small muted">Realistic plan target' + (f.goalProfit ? ', about ' + money(f.goalProfit) + ' profit' : '') + '. <a href="#money">See the plan</a>.</div>');
       if (f.chance !== undefined) h += '<div class="chance-p"><b>' + f.chance + '%</b> estimated chance at your current pace. ' + (f.need ? 'About ' + f.need + ' more ' + (f.need === 1 ? 'sale' : 'sales') + ' gets you there.' : 'You are there.') + '</div>';
-      else h += '<div class="chance-p">Too little sales data for a real chance yet (needs 3 logged sales over a week). About ' + f.need + ' more ' + (f.need === 1 ? 'sale' : 'sales') + ' at ' + money(f.avgSale || f.listPrice || 80) + ' gets you there.</div>';
+      else h += '<div class="chance-p">No percent yet. It shows after 3 logged sales over a week, so it comes from real sales. About ' + f.need + ' more ' + (f.need === 1 ? 'order' : 'orders') + ' at ' + money(f.avgSale || f.planAov || f.listPrice || 80) + ' gets you there.</div>';
     }
     if (!compact) h += '<details class="mini"><summary>How this is worked out</summary><ul class="small muted">' +
       '<li>Sales logged: ' + f.salesCount + (f.avgSale ? ', average ' + money(f.avgSale) : '') + '. Only money in entries count.</li>' +
@@ -1223,7 +1307,8 @@
       '<li>Ready to sell: ' + f.ready + ' units. Coming (printing or printed): ' + f.coming + '. Sales cannot go past what you have.</li>' +
       '<li>Open orders: ' + f.openOrders + ' (already paid, so already counted if logged).</li>' +
       '<li>Ad spend this month: ' + money(f.monthAds) + '.</li>' +
-      '<li>List price used when there are no sales: ' + (f.listPrice ? money(f.listPrice) : 'Unknown') + '.</li>' +
+      '<li>Average order used when there are no sales: ' + (f.planAov ? money(f.planAov) + ' (plan, product plus shipping)' : f.listPrice ? money(f.listPrice) : 'Unknown') + '.</li>' +
+      '<li>Target: ' + (f.goalOwn ? 'your own number.' : f.goal ? 'the realistic plan for this month. Type your own on Money to change it.' : 'none.') + '</li>' +
       '<li>This is an estimate, not a promise.</li></ul></details>';
     return h + '</div>';
   }
@@ -1247,14 +1332,14 @@
     return h + '</section>';
   }
   function goalHTML(inn, now) {
-    var g = num(D.money.goal), has = isNum(g) && g > 0, pct = has ? Math.min(100, Math.round(100 * inn / g)) : 0;
+    var own = num(D.money.goal), hasOwn = isNum(own) && own > 0, gn = goalNow(now), g = gn ? gn.v : null, has = !!gn, pct = has ? Math.min(100, Math.round(100 * inn / g)) : 0;
     var mName = now.toLocaleDateString([], { month: 'long' });
     var anyIn = D.money.entries.some(function (e) { return e.type === 'in'; });
     return '<div class="card goal" id="goalStrip"><div class="goal-top"><div><div class="card-k">' + ic('money') + mName + ' goal</div>' +
       '<div class="goal-v"><b id="goalIn">' + money(inn) + '</b> in so far' + (has ? ' of <b>' + money(g) + '</b>' : '') + '</div>' +
       '<div class="small muted">Only real sales you logged below count. ' + (anyIn ? '' : 'No sales logged yet.') + '</div></div>' +
-      '<div class="goal-ins"><label class="f goal-in"><span>Your own number for ' + esc(mName) + ' ($)</span><input class="in" data-change="moneyGoal" inputmode="decimal" placeholder="Not set" value="' + (has ? esc(String(g)) : '') + '"></label><label class="f goal-in"><span>By (blank = end of month)</span><input class="in" type="date" data-change="moneyGoalBy" value="' + esc(D.money.goalBy || '') + '"></label></div></div>' +
-      (has ? '<div class="prog-track goal-track"><i class="prog-fill" style="width:' + pct + '%"></i></div><div class="small muted">' + pct + '% of your number' + (inn < g ? ', ' + money(g - inn) + ' to go.' : '. You hit it.') + '</div>' : '<div class="small muted">Goal not set. Type your own number and the bar shows up.</div>') + '</div>';
+      '<div class="goal-ins"><label class="f goal-in"><span>Your own number for ' + esc(mName) + ' ($)</span><input class="in" data-change="moneyGoal" inputmode="decimal" placeholder="' + (has && !hasOwn ? 'Plan: ' + esc(String(g)) : 'Not set') + '" value="' + (hasOwn ? esc(String(own)) : '') + '"></label><label class="f goal-in"><span>By (blank = end of month)</span><input class="in" type="date" data-change="moneyGoalBy" value="' + esc(D.money.goalBy || '') + '"></label></div></div>' +
+      (has ? '<div class="prog-track goal-track"><i class="prog-fill" style="width:' + pct + '%"></i></div><div class="small muted">' + pct + '% of ' + (hasOwn ? 'your number' : 'the realistic plan (EST' + (gn.profit ? ', about ' + money(gn.profit) + ' profit' : '') + ')') + (inn < g ? ', ' + money(g - inn) + ' to go.' : '. You hit it.') + '</div>' : '<div class="small muted">Goal not set. Type your own number and the bar shows up.</div>') + '</div>';
   }
   function pageMoney() {
     var now = new Date(), ws = weekStart(now), we = new Date(ws); we.setDate(ws.getDate() + 7);
@@ -1263,7 +1348,7 @@
     var all = sums(function () { return true; });
     var h = head('Money', 'Every dollar in and out of the business. Log it the second it happens.');
     h += '<div class="grid3" style="margin-bottom:18px">' + statBlock('This week (Mon to Sun)', week, 'sumWeek') + statBlock('This month', month, 'sumMonth') + statBlock('All time in this app', all, 'sumAll') + '</div>';
-    h += goalHTML(month.inn, now) + '<div class="grid2" style="margin-bottom:24px"><div class="card" style="margin:0">' + chanceHTML() + '</div>' + forecastHTML().replace('class="card"', 'class="card" style="margin:0"') + '</div>' + adSpendHTML();
+    h += goalHTML(month.inn, now) + '<div class="grid2" style="margin-bottom:24px"><div class="card" style="margin:0">' + chanceHTML() + '</div>' + forecastHTML().replace('class="card"', 'class="card" style="margin:0"') + '</div>' + moneyPlanHTML() + adSpendHTML();
     var ed = ui.editMoney ? D.money.entries.filter(function (e) { return e.id === ui.editMoney; })[0] : null;
     var e = ed || { date: todayISO(), type: 'out' };
     h += '<div class="card"><h2>' + (ed ? 'Edit entry' : 'Log money') + '</h2><form data-form="moneySave" data-id="' + esc(ed ? ed.id : '') + '"><div class="form-grid">' +
@@ -1967,6 +2052,7 @@
       case 'creatorNotes': var cn = D.creators.filter(function (x) { return x.id === id; })[0]; if (cn) { cn.myNotes = el.value; save(); toast('Saved'); } break;
       case 'creatorQ': ui.creatorQ = el.value; rerender(); break;
       case 'moneyGoalBy': D.money.goalBy = el.value || null; save(); rerender(); break;
+      case 'planMust': var pm = ((planOf() || {}).must || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (pm) { pm.done = el.checked; pm.doneAt = el.checked ? nowStamp() : null; save(); rerender(); } break;
       case 'moneyGoal': var gv = num(el.value); D.money.goal = isNum(gv) && gv > 0 ? gv : null; save(); rerender(); break;
       case 'linkField': var lk = (D.links || []).filter(function (x) { return x.id === id; })[0]; if (lk) { var fv = el.value.trim(); if (el.getAttribute('data-field') === 'url' && fv && !/^https:\/\//i.test(fv)) { toast('Links must start with https://'); el.value = lk.url || ''; break; } lk[el.getAttribute('data-field')] = fv; save(); toast('Saved'); } break;
       case 'onHand': var oh = num(el.value); if (isNum(oh) && oh < 0) { toast('Counts cannot go below zero'); oh = 0; } item(id).onHand = oh; save(); rerender(); break;
@@ -2005,6 +2091,11 @@
         else { e.id = uid('m'); e.created = nowStamp(); e.by = who(); D.money.entries.push(e); }
         if (e.category && D.money.categories.indexOf(e.category) < 0) D.money.categories.push(e.category);
         ui.editMoney = null; save(); rerender(); toast(id ? 'Entry updated' : 'Logged money ' + e.type); break;
+      case 'planEdit':
+        var PS = planOf(); if (!PS || !PS.scen[id]) break; var bad = false;
+        ['v1', 'v8', 'conv', 'aov', 'ppo', 'cap'].forEach(function (f) { var v = num(fd[f]); if (!isNum(v) || v < 0) bad = true; else PS.scen[id][f] = v; });
+        if (bad) { toast('Numbers only, like 1.5'); return; }
+        PS.edited = nowStamp(); PS.editedBy = who(); save(); rerender(); toast('Plan updated'); break;
       case 'adSave':
         var aamt = num(fd.amount); if (!isNum(aamt) || aamt <= 0) { toast('Type what you spent, like 5.00'); return; }
         D.money.entries.push({ id: uid('m'), created: nowStamp(), by: who(), date: fd.date || todayISO(), type: 'out', amount: Math.round(aamt * 100) / 100, category: 'Ad spend', vendor: fd.platform, note: '', lampId: '', orderRef: '', adPlatform: fd.platform });
