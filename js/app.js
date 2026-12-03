@@ -16,7 +16,19 @@
     { id: 'today', name: 'Today' }, { id: 'lamps', name: 'Lamps' }, { id: 'money', name: 'Money' },
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
-    { id: 'settings', name: 'Settings' }
+    { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' }
+  ];
+  // Owner pages (the ones you manage from), not the public shop pages. Each one is editable on the My Accounts page.
+  var DEFAULT_LINKS = [
+    { id: 'etsy', name: 'Etsy Shop Manager', url: 'https://www.etsy.com/your/shops/me/dashboard', note: 'Listings, orders, stats' },
+    { id: 'shopify', name: 'Shopify admin', url: 'https://admin.shopify.com/store/dmy48x-qt', note: 'aftershiftworks.com store' },
+    { id: 'tiktok', name: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio', note: 'Posts, drafts, analytics' },
+    { id: 'instagram', name: 'Instagram', url: 'https://www.instagram.com/', note: 'Signed in, tap your profile. Insights live in Meta Business Suite.' },
+    { id: 'youtube', name: 'YouTube Studio', url: 'https://studio.youtube.com/', note: 'Shorts, comments, analytics' },
+    { id: 'pinterest', name: 'Pinterest business hub', url: 'https://www.pinterest.com/business/hub/', note: 'Pins and analytics' },
+    { id: 'meta', name: 'Meta Business Suite', url: 'https://business.facebook.com/latest/home', note: 'Facebook Page and Instagram inbox' },
+    { id: 'pirateship', name: 'Pirate Ship', url: 'https://ship.pirateship.com/', note: 'Labels and rates' },
+    { id: 'supabase', name: 'Supabase dashboard', url: 'https://supabase.com/dashboard/project/vunmrgqzrwjmmhuglygk', note: 'Shift Desk data and logins' }
   ];
   var ORDER_COLS = [
     { id: 'printing', name: 'Needs printing or building', short: 'Printing' }, { id: 'reserved', name: 'Unit reserved, ready to pack', short: 'Reserved' },
@@ -95,6 +107,9 @@
     d.chat.messages = d.chat.messages || []; d.chat.toGrok = d.chat.toGrok || []; d.chat.fromGrok = d.chat.fromGrok || [];
     d.meta.rev = d.meta.rev || 0;
     if (d.settings.twoBoxLive === undefined) d.settings.twoBoxLive = false;
+    if (!Array.isArray(d.links)) d.links = (s.links && s.links.length ? s.links : DEFAULT_LINKS).map(function (x) { return Object.assign({}, x); });
+    if (!isObj(d.dayLog)) d.dayLog = {};
+    if (d.money.goal === undefined) d.money.goal = null;
     if (!d.settings.dispatchDays) d.settings.dispatchDays = 3;
     d.orders.forEach(function (o) {
       if (o.status === 'packing') o.status = 'reserved';
@@ -435,17 +450,53 @@
     if (id === 'chat') n = D.chat.toGrok.length;
     return n;
   }
+  /* ---------- small line icons (inline SVG, stroke follows text colour) ---------- */
+  var ICONS = {
+    today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    lamps: '<path d="M8 3h8l3 8H5l3-8z"/><path d="M12 11v7M8 21h8"/>',
+    money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5v5M17 9.5v5"/>',
+    parts: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+    restock: '<path d="M3 4h2l2.4 11h11L21 8H6.2"/><circle cx="9" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/>',
+    orders: '<path d="M2 7h11v9H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>',
+    content: '<rect x="3" y="7" width="13" height="11" rx="2"/><path d="M16 11l5-3v9l-5-3"/>',
+    ideas: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4V5z"/>',
+    links: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    more: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    chev: '<path d="M9 6l6 6-6 6"/>',
+    out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.9 2.5-5 .3 1.6 1 2.6 2 3 0-3 0-5.5.5-8z"/>'
+  };
+  function ic(n, cls) { return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[n] || '') + '</svg>'; }
+  // Next up: the single next thing (first open step of the first open task, top 3 first). Shown on every page.
+  function nextUpHTML() {
+    if (!D) return '';
+    var n = nextStep();
+    if (!n) return '<span class="nu-btn nu-none">' + ic('check') + '<span class="nu-label">Next up</span><span class="nu-text">Nothing left today</span></span>';
+    return '<button type="button" class="nu-btn" data-act="goNext" data-id="' + esc(n.task.id) + '">' + ic('arrow') + '<span class="nu-label">Next up</span><span class="nu-text">' + esc(n.step ? n.step.text : n.task.title) + '</span></button>';
+  }
+  function renderNextUp() {
+    var el = $('#nextUp');
+    if (!el) { el = document.createElement('div'); el.id = 'nextUp'; el.className = 'next-up'; document.body.appendChild(el); }
+    var html = nextUpHTML();
+    el.innerHTML = html;
+    var side = $('#sideNext'); if (side) side.innerHTML = html;
+    document.body.classList.add('has-next');
+  }
   function renderNav() {
     var r = route();
     $('#nav').innerHTML = PAGES.map(function (p, i) {
       var n = badgeFor(p.id);
-      return '<li><a href="#' + p.id + '" class="' + (r.page === p.id ? 'active' : '') + '"><span class="num">' + (i + 1) + '</span>' + esc(p.name) + (n ? '<span class="badge">' + n + '</span>' : '') + '</a></li>';
+      return '<li><a href="#' + p.id + '" class="' + (r.page === p.id ? 'active' : '') + '">' + ic(p.id) + '<span class="nl">' + esc(p.name) + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</a></li>';
     }).join('');
     var bn = $('#bottomNav');
     if (bn) bn.innerHTML = ['today', 'lamps', 'orders', 'content'].map(function (id) {
       var p = PAGES.filter(function (x) { return x.id === id; })[0]; var n = badgeFor(id);
-      return '<a href="#' + id + '" class="' + (r.page === id ? 'active' : '') + '">' + esc(id === 'content' ? 'Content' : p.name) + (n ? '<span class="dot">' + n + '</span>' : '') + '</a>';
-    }).join('') + '<button type="button" data-act="menu" class="' + (['today', 'lamps', 'orders', 'content'].indexOf(r.page) < 0 ? 'active' : '') + '">More</button>';
+      return '<a href="#' + id + '" class="' + (r.page === id ? 'active' : '') + '">' + ic(id) + '<span class="bl">' + esc(id === 'content' ? 'Content' : p.name) + '</span>' + (n ? '<span class="dot">' + n + '</span>' : '') + '</a>';
+    }).join('') + '<button type="button" data-act="menu" class="' + (['today', 'lamps', 'orders', 'content'].indexOf(r.page) < 0 ? 'active' : '') + '">' + ic('more') + '<span class="bl">More</span></button>';
     renderSideFoot();
     var cur = PAGES.filter(function (p) { return p.id === r.page; })[0];
     $('#topTitle').textContent = cur ? cur.name : 'Shift Desk';
@@ -475,9 +526,10 @@
     pendingRender = false; formDirty = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, settings: pageSettings }[r.page] || pageToday;
+    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + fn(r.arg);
     if (r.page === 'money') wireCalc();
+    renderNextUp();
     if (r.page === 'chat' && !keepScroll) setTimeout(function () { window.scrollTo(0, document.body.scrollHeight); }, 0);
     if (keepScroll) window.scrollTo(0, y);
   }
@@ -548,12 +600,72 @@
     var b = D.batch; if (!b || !b.drop) return '';
     var ok = D.units.filter(unitPassed);
     var cnt = new Date(b.countDue) > new Date();
-    return '<div class="card batch" id="batchCard"><div class="section-title" style="margin:0 0 10px"><h2>' + esc(b.name || 'Batch') + '</h2><img class="tagline-logo" src="assets/logo-tagline-600.png" alt="AfterShift Works"></div><div class="grid3">' +
+    return '<div class="card batch" id="batchCard"><div class="batch-head"><div class="card-k">' + esc(b.name || 'Batch') + '</div><img class="tagline-logo" src="assets/logo-tagline-600.png" alt="AfterShift Works"></div><div class="batch-stats">' +
       '<div class="stat"><div class="k">Checked count</div><div class="v" id="batchCount">' + ok.length + '</div><div class="small muted">' + (ok.map(function (u) { return esc(u.id); }).join(', ') || 'none yet') + '</div></div>' +
       '<div class="stat"><div class="k">Final count due</div><div class="v sm">' + niceDT(b.countDue) + '</div><div class="small ' + (cnt ? 'muted' : 'warn-t') + '">' + untilText(b.countDue) + '</div></div>' +
       '<div class="stat"><div class="k">Drop</div><div class="v sm">' + niceDT(b.drop) + '</div><div class="small muted">' + untilText(b.drop) + '</div></div></div>' +
-      '<p class="small muted" style="margin:12px 0 0">' + esc(b.rule || '') + ' Pass checks on each unit on its lamp page.</p>' +
+      '<p class="small muted" style="margin:12px 0 0">' + esc(b.rule || '') + ' Pass checks on each unit on its lamp page.</p>' + (b.note ? '<p class="small warn-t" id="batchNote" style="margin:6px 0 0">' + esc(b.note) + '</p>' : '') +
       (b.queue && b.queue.length ? '<details class="mini"><summary>Rest of the queue</summary><ul>' + b.queue.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ul>' + (b.source ? '<div class="source">' + esc(b.source) + '</div>' : '') + '</details>' : '') + '</div>';
+  }
+  // Progress counts steps (a task with no steps counts as one). Milestone lines are in Mike's voice.
+  var MILESTONES = [
+    { at: 0, text: 'Clock is running. Knock out the first one.' },
+    { at: 25, text: 'Good start. A quarter of today is already done.' },
+    { at: 50, text: 'Halfway there. Keep it rolling.' },
+    { at: 75, text: 'Three quarters done. Almost off the clock.' },
+    { at: 100, text: 'All done. Shift is over, nice work.' }
+  ];
+  function dayProgress() {
+    var tot = 0, dn = 0;
+    D.today.tasks.forEach(function (x) { var st = x.steps || []; if (st.length) { tot += st.length; dn += x.done ? st.length : st.filter(function (q) { return q.done; }).length; } else { tot += 1; dn += x.done ? 1 : 0; } });
+    var pct = tot ? Math.round(100 * dn / tot) : 0;
+    var m = MILESTONES[0]; MILESTONES.forEach(function (x) { if (pct >= x.at) m = x; });
+    return { tot: tot, dn: dn, pct: pct, m: m };
+  }
+  function dayKey(ts) { var d = new Date(ts); return isNaN(d) ? null : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function logDay() { D.dayLog = D.dayLog || {}; var k = todayISO(); D.dayLog[k] = (D.dayLog[k] || 0) + 1; }
+  // Streak: days in a row with at least one step or task ticked, from real ticks only (day log plus done times).
+  function streakInfo() {
+    var days = {};
+    Object.keys(D.dayLog || {}).forEach(function (k) { if (D.dayLog[k] > 0) days[k] = 1; });
+    D.today.tasks.forEach(function (x) { if (x.done && x.doneAt) days[dayKey(x.doneAt)] = 1; (x.steps || []).forEach(function (q) { if (q.done && q.doneAt) days[dayKey(q.doneAt)] = 1; }); });
+    var d = new Date(), n = 0, today = !!days[todayISO()];
+    if (!today) d.setDate(d.getDate() - 1);
+    while (days[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return { n: n, today: today, any: Object.keys(days).length > 0 };
+  }
+  function heroHTML() {
+    var n = nextStep(), pr = dayProgress(), sk = streakInfo();
+    var h = '<div class="hero card" id="hero"><div class="hero-top"><div class="hero-main"><div class="card-k">' + ic('arrow') + 'Do this now</div>';
+    if (!n) h += '<div class="hero-step">Everything on today\'s list is done.</div><p class="hero-sub">That counts. Rest, or add something below.</p>';
+    else {
+      h += '<div class="hero-step">' + esc(n.step ? n.step.text : n.task.title) + '</div>' +
+        '<p class="hero-sub">' + (n.step ? 'Step ' + (n.i + 1) + ' of ' + n.task.steps.length + ' · ' : '') + esc(n.task.title) + '</p>' +
+        '<div class="btn-row">' + (n.step ? '<button class="btn primary lg" data-act="todayStep" data-id="' + esc(n.task.id) + '" data-i="' + n.i + '" data-force="1">' + ic('check') + 'Done, next</button>' : '<button class="btn primary lg" data-act="todayDone" data-id="' + esc(n.task.id) + '" data-force="1">' + ic('check') + 'Done, next</button>') +
+        '<button class="btn ghost" data-act="jump" data-id="' + esc(n.task.id) + '">Open the task</button></div>';
+    }
+    h += '</div><div class="streak" id="streak">' + ic('flame') + '<div class="streak-n">' + sk.n + '</div><div class="streak-k">' + (sk.n === 1 ? 'day' : 'days') + ' in a row</div><div class="streak-s">' + (sk.any ? (sk.today ? 'Today counts.' : 'Tick one step to keep it going.') : 'Starts with your first tick.') + '</div></div></div>';
+    h += '<div class="prog" id="dayProgress"><div class="prog-track"><i class="prog-fill" style="width:' + pr.pct + '%"></i>' +
+      [25, 50, 75, 100].map(function (a) { return '<span class="prog-mark' + (pr.pct >= a ? ' hit' : '') + '" style="left:' + a + '%"></span>'; }).join('') + '</div>' +
+      '<div class="prog-row"><span class="prog-msg" id="milestone">' + esc(pr.m.text) + '</span><span class="prog-n">' + pr.dn + ' of ' + pr.tot + ' steps · ' + pr.pct + '%</span></div></div>';
+    return h + '</div>';
+  }
+  function winsList() {
+    var wins = [], td = todayISO();
+    D.today.tasks.forEach(function (x) {
+      (x.steps || []).forEach(function (st) { if (st.done && st.doneAt && dayKey(st.doneAt) === td) wins.push({ t: st.doneAt, text: st.text }); });
+      if (x.done && x.doneAt && dayKey(x.doneAt) === td) wins.push({ t: x.doneAt, text: x.title, big: true });
+    });
+    D.builds.forEach(function (b) { if (b.time && dayKey(b.time) === td) { var L = lampById(b.lampId); wins.push({ t: b.time, text: 'Built ' + (L ? (L.short || L.name) : b.lampId), big: true }); } });
+    D.units.forEach(function (u) { if (!unitPassed(u)) return; var last = u.checks.slice(0, 5).map(function (c) { return c.at || ''; }).sort().pop(); if (last && dayKey(last) === td) wins.push({ t: last, text: u.id + ' passed all 5 checks', big: true }); });
+    wins.sort(function (a, b) { return String(a.t).localeCompare(String(b.t)); });
+    return wins;
+  }
+  function winsHTML() {
+    var wins = winsList();
+    var h = '<div class="wins" id="wins"><div class="wins-k">' + ic('check') + 'Wins today' + (wins.length ? ' <span class="wins-n">' + wins.length + '</span>' : '') + '</div><div class="wins-row">';
+    if (!wins.length) return h + '<span class="wins-empty">Nothing ticked yet today. Each step you finish shows up here with the time.</span></div></div>';
+    return h + wins.slice().reverse().map(function (w) { var tm = new Date(w.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return '<span class="win' + (w.big ? ' big' : '') + '"><b>' + esc(tm) + '</b>' + esc(w.text) + '</span>'; }).join('') + '</div></div>';
   }
   function pageToday() {
     var t = D.today, total = t.tasks.length, done = t.tasks.filter(function (x) { return x.done; }).length;
@@ -567,21 +679,46 @@
         (n.step ? '<button class="btn primary" data-act="todayStep" data-id="' + esc(n.task.id) + '" data-i="' + n.i + '" data-force="1">Done, next</button>' : '<button class="btn primary" data-act="todayDone" data-id="' + esc(n.task.id) + '" data-force="1">Done, next</button>') +
         '<button class="btn" data-act="lowEnergy">Show the full list</button></div></div>';
     }
-    h += batchCard();
+    h += heroHTML() + winsHTML();
     var top = t.top3.map(function (id) { return findTask('today', id); }).filter(Boolean);
-    h += '<div class="card top3" id="top3"><h2>The 3 that matter most</h2><ol class="plain">' + (top.length ? top.map(function (x) {
-      return '<li><a href="#today" data-act="jump" data-id="' + esc(x.id) + '">' + (x.done ? '<s class="faint">' + esc(x.title) + '</s> <span class="tag ok">DONE</span>' : esc(x.title)) + '</a></li>';
-    }).join('') : '<li class="muted">Open a task and tap "Put in top 3".</li>') + '</ol></div>';
+    h += '<div class="today-grid"><div class="card top3" id="top3"><div class="card-k">The 3 that matter most</div><ol class="top3-list">' + (top.length ? top.map(function (x, i) {
+      return '<li class="' + (x.done ? 'is-done' : '') + '"><span class="num-badge">' + (x.done ? ic('check') : (i + 1)) + '</span><a href="#today" data-act="jump" data-id="' + esc(x.id) + '">' + esc(x.title) + '</a>' + (x.done ? ' <span class="tag ok">DONE</span>' : '') + '</li>';
+    }).join('') : '<li class="muted">Open a task and tap "Put in top 3".</li>') + '</ol></div>' + batchCard() + '</div>';
+    var firstOpen = null;
+    t.sections.forEach(function (s) { if (!firstOpen && t.tasks.some(function (x) { return x.sectionId === s.id && !x.done; })) firstOpen = s.id; });
     t.sections.forEach(function (s) {
       var list = t.tasks.filter(function (x) { return x.sectionId === s.id; });
       if (!list.length) return;
-      h += '<section class="section"><div class="section-title"><h2>' + esc(s.name) + '</h2><span class="muted small">' + list.filter(function (x) { return x.done; }).length + ' / ' + list.length + '</span></div><ul class="tasks">' +
+      var nd = list.filter(function (x) { return x.done; }).length;
+      var forced = list.some(function (x) { return isOpen('today:' + x.id) || ui.editing === 'today:' + x.id; });
+      var open = forced || (ui.sec && ui.sec[s.id] !== undefined ? ui.sec[s.id] : s.id === firstOpen);
+      h += '<section class="section sec ' + (open ? 'is-open' : 'is-closed') + (nd === list.length ? ' all-done' : '') + '" id="sec-' + esc(s.id) + '"><button type="button" class="sec-head" data-act="secToggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' + ic('chev', 'sec-chev') + '<span class="sec-name">' + esc(s.name) + '</span><span class="sec-bar" aria-hidden="true"><i style="width:' + Math.round(100 * nd / list.length) + '%"></i></span><span class="sec-count">' + nd + ' of ' + list.length + '</span></button><ul class="tasks">' +
         list.map(function (x) { return taskHTML('today', x); }).join('') + '</ul></section>';
     });
     var orphans = t.tasks.filter(function (x) { return !t.sections.some(function (s) { return s.id === x.sectionId; }); });
     if (orphans.length) h += '<section class="section"><div class="section-title"><h2>Other</h2></div><ul class="tasks">' + orphans.map(function (x) { return taskHTML('today', x); }).join('') + '</ul></section>';
     h += '<details class="adder" id="addTask"><summary>+ Add a task</summary><div class="inner">' + taskForm('today', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="newDay">Start a new day (untick everything)</button></div>';
+    return h;
+  }
+
+  /* ---------- My Accounts (owner links) ---------- */
+  function pageLinks() {
+    var links = D.links || [];
+    var h = head('My Accounts', 'Your own management pages, not the public shop pages. Each opens in a new tab. Sign in once on each device.', '<button class="btn sm" data-act="linksEdit">' + (ui.linksEdit ? 'Done editing' : 'Edit links') + '</button>');
+    if (ui.linksEdit) {
+      h += '<div class="card"><p class="muted small">Mike and Emma can both change these. They save in the shared data. Links must start with https://</p>' + links.map(function (l) {
+        return '<div class="form-grid link-edit"><label class="f"><span>Name</span><input class="in" data-change="linkField" data-id="' + esc(l.id) + '" data-field="name" value="' + esc(l.name || '') + '"></label>' +
+          '<label class="f"><span>Link</span><input class="in" data-change="linkField" data-id="' + esc(l.id) + '" data-field="url" inputmode="url" value="' + esc(l.url || '') + '" placeholder="' + UNKNOWN + '"></label>' +
+          '<label class="f"><span>Note</span><input class="in" data-change="linkField" data-id="' + esc(l.id) + '" data-field="note" value="' + esc(l.note || '') + '"></label></div>';
+      }).join('') + '</div>';
+      return h;
+    }
+    h += '<div class="links" id="linkGrid">' + links.map(function (l) {
+      if (!l.url) return '<div class="link-btn none"><span class="link-n">' + esc(l.name) + '</span><span class="unknown">' + UNKNOWN + '</span></div>';
+      var host = l.url.replace(/^https:\/\//, '').split('/')[0];
+      return '<a class="link-btn" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer"><span class="link-n">' + esc(l.name) + ic('out') + '</span><span class="link-h">' + esc(host) + '</span>' + (l.note ? '<span class="link-note">' + esc(l.note) + '</span>' : '') + '</a>';
+    }).join('') + '</div>';
     return h;
   }
 
@@ -593,6 +730,11 @@
     var builds = D.builds.filter(function (b) { return b.lampId === L.id; }).length;
     var h = head(L.name, (L.nickname ? esc(L.nickname) + ' · ' : '') + 'Lamp ' + (i + 1) + ' of ' + D.lamps.length);
     h += '<div class="lamp-picker">' + D.lamps.map(function (x, j) { return '<a href="#lamps/' + j + '" class="' + (j === i ? 'active' : '') + '">' + esc(x.short || x.name) + '</a>'; }).join('') + '</div>';
+    var lu = D.units.filter(function (u) { return u.lampId === L.id; });
+    var chips = [];
+    lu.forEach(function (u) { chips.push('<span class="chip st-' + esc(u.state || 'unknown') + '">' + esc(u.id) + ' · ' + esc(unitStateName(u.state)) + '</span>'); });
+    if (L.batch) chips.push('<span class="chip">' + esc(L.batch) + '</span>');
+    if (chips.length) h += '<div class="chips" id="lampChips">' + chips.join('') + '</div>';
     if (L.banner) h += '<div class="banner">' + esc(L.banner) + '</div>';
     if (L.photos && L.photos.length) h += '<div class="photos">' + L.photos.map(function (p) { return '<figure><img src="' + esc(p.src) + '" alt="' + esc(p.caption) + '" data-act="zoom"><figcaption>' + esc(p.caption) + '</figcaption></figure>'; }).join('') + '</div>';
     else h += '<div class="empty">No photos yet.</div>';
@@ -632,7 +774,8 @@
     return '<div class="btn-row"><button class="btn primary" data-act="buildAsk" data-id="' + esc(L.id) + '">Mark lamp built</button>' +
       (builds ? '<button class="btn" data-act="undoBuilt" data-id="' + esc(L.id) + '">Undo last build</button>' : '') + '</div>';
   }
-  var UNIT_STATES = ['printed', 'assembled', 'checked', 'reserved', 'packed', 'handed to carrier', 'failed'];
+  function unitStateName(st) { return st || 'state Unknown, needs Mike'; }
+  var UNIT_STATES = ['printing', 'printed', 'assembled', 'checked', 'reserved', 'packed', 'handed to carrier', 'failed'];
   function unitsHTML(L) {
     var list = D.units.filter(function (u) { return u.lampId === L.id; });
     var tmpl = L.qcTemplate || [];
@@ -712,13 +855,24 @@
   function statBlock(label, s, id) {
     return '<div class="stat" id="' + id + '"><div class="k">' + esc(label) + '</div><div class="v ' + (s.net >= 0 ? 'pos' : 'neg') + '">' + money(s.net) + '</div><div class="small muted">In ' + money(s.inn) + ' · Out ' + money(s.out) + '</div></div>';
   }
+  function goalHTML(inn, now) {
+    var g = num(D.money.goal), has = isNum(g) && g > 0, pct = has ? Math.min(100, Math.round(100 * inn / g)) : 0;
+    var mName = now.toLocaleDateString([], { month: 'long' });
+    var anyIn = D.money.entries.some(function (e) { return e.type === 'in'; });
+    return '<div class="card goal" id="goalStrip"><div class="goal-top"><div><div class="card-k">' + ic('money') + mName + ' goal</div>' +
+      '<div class="goal-v"><b id="goalIn">' + money(inn) + '</b> in so far' + (has ? ' of <b>' + money(g) + '</b>' : '') + '</div>' +
+      '<div class="small muted">Only real sales you logged below count. ' + (anyIn ? '' : 'No sales logged yet.') + '</div></div>' +
+      '<label class="f goal-in"><span>Your own number for ' + esc(mName) + ' ($)</span><input class="in" data-change="moneyGoal" inputmode="decimal" placeholder="Not set" value="' + (has ? esc(String(g)) : '') + '"></label></div>' +
+      (has ? '<div class="prog-track goal-track"><i class="prog-fill" style="width:' + pct + '%"></i></div><div class="small muted">' + pct + '% of your number' + (inn < g ? ', ' + money(g - inn) + ' to go.' : '. You hit it.') + '</div>' : '<div class="small muted">Goal not set. Type your own number and the bar shows up.</div>') + '</div>';
+  }
   function pageMoney() {
     var now = new Date(), ws = weekStart(now), we = new Date(ws); we.setDate(ws.getDate() + 7);
     var week = sums(function (e) { var d = parseISO(e.date); return d >= ws && d < we; });
     var month = sums(function (e) { var d = parseISO(e.date); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
     var all = sums(function () { return true; });
     var h = head('Money', 'Every dollar in and out of the business. Log it the second it happens.');
-    h += '<div class="grid3" style="margin-bottom:28px">' + statBlock('This week (Mon to Sun)', week, 'sumWeek') + statBlock('This month', month, 'sumMonth') + statBlock('All time in this app', all, 'sumAll') + '</div>';
+    h += '<div class="grid3" style="margin-bottom:18px">' + statBlock('This week (Mon to Sun)', week, 'sumWeek') + statBlock('This month', month, 'sumMonth') + statBlock('All time in this app', all, 'sumAll') + '</div>';
+    h += goalHTML(month.inn, now);
     var ed = ui.editMoney ? D.money.entries.filter(function (e) { return e.id === ui.editMoney; })[0] : null;
     var e = ed || { date: todayISO(), type: 'out' };
     h += '<div class="card"><h2>' + (ed ? 'Edit entry' : 'Log money') + '</h2><form data-form="moneySave" data-id="' + esc(ed ? ed.id : '') + '"><div class="form-grid">' +
@@ -880,6 +1034,12 @@
       '<div class="btn-row"><button class="btn" data-act="countStep" data-d="-1"' + (i === 0 ? ' disabled' : '') + '>&#8592; Back</button><button class="btn primary" data-act="countStep" data-d="1"' + (i === D.inventory.length - 1 ? ' disabled' : '') + '>Next &#8594;</button></div>' +
       '<p class="small muted">Filament: weigh the spool and take off the empty spool weight. Leave it blank if you do not have it in front of you.</p></div>';
   }
+  // Fill meter: full at 3x the reorder level. No meter when the count or the level is unknown.
+  function meterHTML(it) {
+    if (!isNum(it.onHand) || !isNum(it.reorderAt) || it.reorderAt <= 0) return '';
+    var f = Math.max(0, Math.min(1, it.onHand / (it.reorderAt * 3)));
+    return '<span class="meter' + (it.onHand <= it.reorderAt ? ' low' : '') + '" title="' + Math.round(f * 100) + '% of a full shelf (3x reorder level)"><i style="width:' + Math.max(4, Math.round(f * 100)) + '%"></i></span>';
+  }
   function pageParts() {
     if (ui.countMode) return countModeHTML();
     var h = head('Parts & Filament', 'What you have, what each lamp uses, and when to reorder.', '<button class="btn" data-act="countMode">Count mode</button>');
@@ -887,7 +1047,7 @@
     var unknownCount = D.inventory.filter(function (i) { return !isNum(i.onHand); }).length;
     if (unknownCount) h += '<div class="banner">' + unknownCount + ' items have no count yet. Nobody has counted stock (the Workshop sheet is blank too). Tap Count mode to go one item at a time, or type in the On hand boxes. The app does the math from then on.</div>';
     h += '<div class="btn-row"><button class="btn sm" data-act="suggestReorder">Suggest reorder levels (2 builds worth)</button></div>';
-    h += '<div class="card top3" id="needsReorder"><h2>Needs reorder</h2>' + (low.length ? '<ul>' + low.map(function (it) { return '<li>' + esc(it.name) + ' · ' + fmtQty(it.onHand) + ' ' + esc(it.unit) + ' left</li>'; }).join('') + '</ul><a class="btn sm" href="#restock">Open Restock</a>' : '<p class="muted">Nothing is low right now' + (unknownCount ? ' (only counts items that have a count and a reorder level)' : '') + '.</p>') + '</div>';
+    h += '<div class="card top3" id="needsReorder"><h2>Needs reorder</h2>' + (low.length ? '<ul>' + low.map(function (it) { return '<li><span>' + esc(it.name) + ' · ' + fmtQty(it.onHand) + ' ' + esc(it.unit) + ' left</span>' + meterHTML(it) + '</li>'; }).join('') + '</ul><a class="btn sm" href="#restock">Open Restock</a>' : '<p class="muted">Nothing is low right now' + (unknownCount ? ' (only counts items that have a count and a reorder level)' : '') + '.</p>') + '</div>';
     GROUPS.forEach(function (g) {
       var list = D.inventory.filter(function (it) { return it.group === g.id; });
       h += '<section class="section"><div class="section-title"><h2>' + esc(g.name) + '</h2><span class="muted small">' + list.length + ' items</span></div>';
@@ -896,7 +1056,7 @@
         var st = status(it), step = it.unit === 'g' ? 100 : 1;
         if (ui.editItem === it.id) return '<tr><td colspan="5">' + itemForm(it) + '</td></tr>';
         return '<tr id="inv-' + esc(it.id) + '"><td data-l="Item"><b>' + esc(it.name) + '</b><div class="small muted">' + esc(it.unit) + (it.vendor ? ' · ' + esc(it.vendor) : '') + (it.notes ? ' · ' + esc(it.notes) : '') + '</div></td>' +
-          '<td data-l="On hand" class="nowrap"><span class="qty-ctl"><button data-act="qty" data-id="' + esc(it.id) + '" data-d="-' + step + '" aria-label="Less">&minus;</button><input data-change="onHand" data-id="' + esc(it.id) + '" inputmode="decimal" value="' + (isNum(it.onHand) ? fmtQty(it.onHand) : '') + '" placeholder="?" aria-label="On hand"><button data-act="qty" data-id="' + esc(it.id) + '" data-d="' + step + '" aria-label="More">+</button></span></td>' +
+          '<td data-l="On hand" class="nowrap"><span class="qty-ctl"><button data-act="qty" data-id="' + esc(it.id) + '" data-d="-' + step + '" aria-label="Less">&minus;</button><input data-change="onHand" data-id="' + esc(it.id) + '" inputmode="decimal" value="' + (isNum(it.onHand) ? fmtQty(it.onHand) : '') + '" placeholder="?" aria-label="On hand"><button data-act="qty" data-id="' + esc(it.id) + '" data-d="' + step + '" aria-label="More">+</button></span>' + meterHTML(it) + '</td>' +
           '<td data-l="Reorder at"><input class="in rq" data-change="reorderAt" data-id="' + esc(it.id) + '" inputmode="decimal" value="' + (isNum(it.reorderAt) ? fmtQty(it.reorderAt) : '') + '" placeholder="?" aria-label="Reorder at"></td>' +
           '<td data-l="Status"><span class="tag ' + st.k + '">' + st.t + '</span></td>' +
           '<td class="nowrap"><button class="btn sm" data-act="editItem" data-id="' + esc(it.id) + '">Edit</button></td></tr>';
@@ -1236,13 +1396,25 @@
         var li = el.closest('.task'); if (li) { li.classList.toggle('open', isOpen(k)); el.setAttribute('aria-expanded', isOpen(k) ? 'true' : 'false'); }
         break;
       case 'lowEnergy': ui.lowEnergy = !ui.lowEnergy; saveUI(); rerender(); break;
+      case 'secToggle':
+        ui.sec = ui.sec || {}; var secEl = document.getElementById('sec-' + id); var nowOpen = !(secEl && secEl.classList.contains('is-open'));
+        ui.sec[id] = nowOpen; if (!nowOpen) D.today.tasks.forEach(function (x) { if (x.sectionId === id) setOpen('today:' + x.id, false); }); saveUI();
+        if (secEl) { secEl.classList.toggle('is-open', nowOpen); secEl.classList.toggle('is-closed', !nowOpen); el.setAttribute('aria-expanded', nowOpen ? 'true' : 'false'); }
+        break;
+      case 'goNext':
+        document.body.classList.remove('menu-open');
+        setOpen('today:' + id, true); var gt = findTask('today', id); if (gt && ui.sec) { delete ui.sec[gt.sectionId]; saveUI(); }
+        if (route().page !== 'today') location.hash = '#today'; else rerender();
+        setTimeout(function () { var tg = document.getElementById('task-' + id); if (tg) { tg.scrollIntoView({ block: 'center' }); tg.classList.add('flash'); setTimeout(function () { tg.classList.remove('flash'); }, 900); } }, 80);
+        break;
+      case 'linksEdit': ui.linksEdit = !ui.linksEdit; rerender(); break;
       case 'todayDone': case 'contentDone':
         sc = a === 'todayDone' ? 'today' : 'content'; t = findTask(sc, id); if (!t) break;
-        t.done = el.getAttribute('data-force') ? true : el.checked; t.doneAt = t.done ? nowStamp() : null; t.doneBy = t.done ? who() : null;
+        t.done = el.getAttribute('data-force') ? true : el.checked; t.doneAt = t.done ? nowStamp() : null; t.doneBy = t.done ? who() : null; if (t.done && sc === 'today') logDay();
         save(); rerender(); break;
       case 'todayStep': case 'contentStep':
         sc = a === 'todayStep' ? 'today' : 'content'; t = findTask(sc, id); if (!t) break;
-        t.steps[+el.getAttribute('data-i')].done = el.getAttribute('data-force') ? true : el.checked;
+        var stp = t.steps[+el.getAttribute('data-i')]; stp.done = el.getAttribute('data-force') ? true : el.checked; stp.doneAt = stp.done ? nowStamp() : null; if (stp.done && sc === 'today') logDay();
         if (t.steps.every(function (s) { return s.done; }) && !t.done) { t.done = true; t.doneAt = nowStamp(); t.doneBy = who(); toast('All steps done, task ticked'); }
         save(); rerender(); break;
       case 'star':
@@ -1255,7 +1427,7 @@
         sc = a === 'todayDelete' ? 'today' : 'content'; t = findTask(sc, id);
         if (t && confirm('Delete "' + t.title + '"?')) { var l = listFor(sc); l.splice(l.indexOf(t), 1); if (sc === 'today') D.today.top3 = D.today.top3.filter(function (x) { return x !== id; }); save(); rerender(); toast('Deleted'); }
         break;
-      case 'jump': ev.preventDefault(); setOpen('today:' + id, true); rerender(); var target = document.getElementById('task-' + id); if (target) target.scrollIntoView({ block: 'center' }); break;
+      case 'jump': ev.preventDefault(); setOpen('today:' + id, true); var jt = findTask('today', id); if (jt && ui.sec) { delete ui.sec[jt.sectionId]; saveUI(); } rerender(); var target = document.getElementById('task-' + id); if (target) target.scrollIntoView({ block: 'center' }); break;
       case 'newDay':
         if (!confirm('Untick everything on Today and set it to today\'s date?')) break;
         D.today.tasks.forEach(function (x) { x.done = false; x.doneAt = null; x.doneBy = null; (x.steps || []).forEach(function (s) { s.done = false; }); }); D.today.date = todayISO(); save(); rerender(); break;
@@ -1359,6 +1531,8 @@
       case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;
+      case 'moneyGoal': var gv = num(el.value); D.money.goal = isNum(gv) && gv > 0 ? gv : null; save(); rerender(); break;
+      case 'linkField': var lk = (D.links || []).filter(function (x) { return x.id === id; })[0]; if (lk) { var fv = el.value.trim(); if (el.getAttribute('data-field') === 'url' && fv && !/^https:\/\//i.test(fv)) { toast('Links must start with https://'); el.value = lk.url || ''; break; } lk[el.getAttribute('data-field')] = fv; save(); toast('Saved'); } break;
       case 'onHand': var oh = num(el.value); if (isNum(oh) && oh < 0) { toast('Counts cannot go below zero'); oh = 0; } item(id).onHand = oh; save(); rerender(); break;
       case 'reorderAt': item(id).reorderAt = num(el.value); save(); rerender(); break;
       case 'usageQty': u = lampById(id).usage[+el.getAttribute('data-i')]; u.qty = num(el.value); u.est = false; save(); rerender(); toast('Saved'); break;
