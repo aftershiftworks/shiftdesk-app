@@ -540,3 +540,5 @@ button.chip{cursor:pointer;min-height:40px}
 .pack-st{margin-top:10px;max-width:240px}
 .pack-total{padding:8px 0 0;font-size:16px}
 @media (max-width:720px){.pack-facts{grid-template-columns:1fr}}
+.pack-card.is-rec{border-color:var(--accent)}
+#packTotals td{vertical-align:top}

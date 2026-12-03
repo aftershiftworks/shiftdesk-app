@@ -1742,32 +1742,53 @@
   }
   var PACK_STATUSES = ['Not ordered', 'In cart, not ordered', 'Ordered', 'Have it', 'Skip'];
   function packTag(st) { return st === 'Ordered' || st === 'Have it' ? 'ok' : st === 'In cart, not ordered' ? 'low' : 'unk'; }
+  function packLabel(x) {
+    var lb = x.label || (x.needsBrowser ? 'needs-browser' : '');
+    if (!lb) return '';
+    var k = /verified/i.test(lb) ? 'ok' : /needs-browser/i.test(lb) ? 'low' : 'unk';
+    return ' <span class="tag ' + k + '">' + esc(lb) + '</span>';
+  }
   function packCard(x) {
     var per = x.perUnit || x.perLamp || '';
-    return '<div class="card pack-card" id="rs-' + esc(x.id) + '"><div class="pack-top"><div><b>' + esc(x.item) + '</b> <span class="tag ' + packTag(x.status) + '">' + esc(x.status || 'Not ordered') + '</span>' +
+    return '<div class="card pack-card' + (x.recommended ? ' is-rec' : '') + '" id="rs-' + esc(x.id) + '"><div class="pack-top"><div><b>' + esc(x.item) + '</b> <span class="tag ' + packTag(x.status) + '">' + esc(x.status || 'Not ordered') + '</span>' + (x.recommended ? ' <span class="tag ok">Recommended</span>' : '') +
       '<div class="small muted">' + (x.qty ? esc(x.qty) + (x.where ? ' · ' : '') : '') + esc(x.where || '') + '</div></div>' +
       '<div class="btn-row">' + (x.url ? '<a class="btn sm primary" href="' + esc(x.url) + '" target="_blank" rel="noopener">Open link</a>' : '') +
       (x.status !== 'Ordered' && x.status !== 'Have it' && x.status !== 'Skip' ? '<button class="btn sm" data-act="resupplyOrdered" data-id="' + esc(x.id) + '">I ordered this</button>' : '') + '</div></div>' +
-      '<div class="pack-facts"><div><div class="small muted">Price</div>' + (x.price ? esc(x.price) : '<span class="unknown">' + UNKNOWN + '</span>') + (x.label ? ' <span class="tag unk">' + esc(x.label) + '</span>' : '') + '</div>' +
+      '<div class="pack-facts"><div><div class="small muted">Price</div>' + (x.price ? esc(x.price) : '<span class="unknown">' + UNKNOWN + '</span>') + packLabel(x) + '</div>' +
       (per ? '<div><div class="small muted">Per box or unit</div>' + esc(per) + '</div>' : '') +
       (x.seen ? '<div><div class="small muted">Price seen</div>' + esc(x.seen) + '</div>' : '') + '</div>' +
       (x.note ? '<p class="small muted pack-note">' + esc(x.note) + '</p>' : '') +
       '<label class="f pack-st"><span>Status</span><select class="in sm" data-change="resupplyStatus" data-id="' + esc(x.id) + '">' + PACK_STATUSES.map(function (st) { return '<option' + (x.status === st ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></label></div>';
   }
+  function packGroup(r, group) { return (r.rows || []).filter(function (x) { return x.group === group || (group === 'must' && x.group === 'first'); }); }
+  function packPlansHTML(r) {
+    var plans = r.plans || []; if (!plans.length) return '';
+    var h = '<div class="pack-block" id="packTotals"><div class="card-k">Totals before tax</div><p class="small muted">Nothing in these totals is ordered. Tax is EST 8.25%.</p>';
+    if (r.recommend) h += '<p class="small">' + esc(r.recommend) + '</p>';
+    h += '<div class="table-wrap"><table><thead><tr><th>Plan</th><th>What it includes</th><th class="num">Before tax</th><th class="num">With tax EST</th></tr></thead><tbody>' + plans.map(function (p) {
+      return '<tr><td><b>' + esc(p.label) + '</b></td><td class="small">' + esc(p.includes || '') + (p.totalIfNote ? '<div class="muted">' + esc(p.totalIfNote) + ': ' + money(p.totalIf) + '</div>' : '') + '</td><td class="num"><b>' + money(p.total) + '</b>' + (isNum(p.inCart) ? '<div class="small muted">' + money(p.inCart) + ' in the cart now</div>' : '') + '</td><td class="num">' + (isNum(p.tax) ? money(p.tax) : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div></div>';
+    return h;
+  }
   function resupplyHTML() {
     var r = D.restock.resupply; if (!r || !r.rows || !r.rows.length) return '';
-    var first = r.rows.filter(function (x) { return x.group === 'first'; }), alts = r.rows.filter(function (x) { return x.group === 'alts'; }), rest = r.rows.filter(function (x) { return x.group !== 'first' && x.group !== 'alts'; });
+    var must = packGroup(r, 'must'), later = packGroup(r, 'later'), scale = packGroup(r, 'scale'), cont = packGroup(r, 'contingency'), alts = packGroup(r, 'alts');
+    var rest = r.rows.filter(function (x) { return ['must', 'first', 'later', 'scale', 'contingency', 'alts'].indexOf(x.group) < 0; });
     var open = r.rows.filter(function (x) { return x.status === 'Not ordered' || x.status === 'In cart, not ordered'; }).length;
     var h = '<section class="section" id="resupply"><div class="section-title"><h2>Packaging to order</h2><span class="muted small">' + open + ' still to order</span></div>';
     if (r.note) h += '<div class="banner">' + esc(r.note) + '</div>';
-    if (first.length) {
-      h += '<div class="pack-block" id="packFirst"><div class="card-k">First order, in your Amazon cart</div>';
-      if (r.cartNote) h += '<p class="small muted">' + esc(r.cartNote) + (isNum(r.cartTotal) ? ' Subtotal ' + money(r.cartTotal) + ' before tax' + (isNum(r.taxEst) ? ' (tax EST ' + r.taxEst + '%)' : '') + '.' : '') + '</p>';
-      h += first.map(packCard).join('');
-      if (isNum(r.cartTotal)) h += '<div class="pack-total"><b>Cart subtotal ' + money(r.cartTotal) + '</b><span class="small muted"> before tax. Not ordered.</span></div>';
+    if (must.length) {
+      h += '<div class="pack-block" id="packMust"><div class="card-k">Must-have now</div>';
+      if (r.cartNote) h += '<p class="small muted">' + esc(r.cartNote) + (isNum(r.cartTotal) ? ' Cart subtotal ' + money(r.cartTotal) + ' before tax' + (isNum(r.taxEst) ? ' (tax EST ' + r.taxEst + '%)' : '') + '.' : '') + '</p>';
+      h += must.map(packCard).join('');
+      if (isNum(r.cartTotal)) h += '<div class="pack-total"><b>Cart subtotal ' + money(r.cartTotal) + '</b><span class="small muted"> (C1 and C2) before tax. Not ordered. With the kraft roll at $34.00: $117.97.</span></div>';
       h += '</div>';
     }
-    if (alts.length) h += '<div class="pack-block" id="packAlts"><div class="card-k">Alternates, not in the cart</div>' + alts.map(packCard).join('') + '</div>';
+    if (scale.length) h += '<div class="pack-block" id="packScale"><div class="card-k">Shipping scale</div><p class="small muted">Not part of the packaging cart. Do not add until you say so. Listing accuracy is not a test; check it with a known weight after it arrives.</p>' + scale.map(packCard).join('') + '</div>';
+    if (later.length) h += '<div class="pack-block" id="packLater"><div class="card-k">Later, after you count what you have</div>' + later.map(packCard).join('') + '</div>';
+    if (cont.length) h += '<div class="pack-block" id="packContingency"><div class="card-k">Contingency, only if the 16x8x8 does not fit</div>' + cont.map(packCard).join('') + '</div>';
+    if (alts.length) h += '<div class="pack-block" id="packAlts"><div class="card-k">Alternates</div>' + alts.map(packCard).join('') + '</div>';
+    h += packPlansHTML(r);
     if (rest.length) h += '<details class="mini" id="packFile"><summary>Also on file (' + rest.length + ')</summary>' + rest.map(packCard).join('') + '</details>';
     if (r.source) h += '<div class="source">' + esc(r.source) + '</div>';
     return h + '</section>';
