@@ -1006,7 +1006,7 @@
   function oldBoxDims() { var d = D.money.calc.oldBox || { L: 19, W: 15, H: 15 }; return d; }
   function pageOrders() {
     var h = head('Orders', 'Move each order left to right. It ships only when the carrier has it.', '<button class="btn" data-act="exportPirate">Export Pirate Ship CSV</button>');
-    h += '<div class="banner info">A label made is not shipped. Handed to carrier needs the carrier and the date you handed it over or it was scanned. Packing supplies come off stock when an order reaches Packed. Ship from: ' + esc(D.settings.shipFrom || 'Frisco 75034') + ' in Pirate Ship. Promise: hand over within ' + (D.settings.dispatchDays || 3) + ' business days of the paid date.</div>';
+    h += '<div class="banner info">A label made is not shipped. Handed to carrier needs the carrier and the date you handed it over or it was scanned. Packing supplies come off stock when an order reaches Packed. Ship from: ' + esc(D.settings.shipFrom || 'your Pirate Ship address') + ' in Pirate Ship. Promise: hand over within ' + (D.settings.dispatchDays || 3) + ' business days of the paid date.</div>';
     if (ui.csvProblems && ui.csvProblems.length) h += '<div class="banner" id="csvProblems"><b>Not exported. Fix these first, then export again:</b><ul>' + ui.csvProblems.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>';
     h += '<div class="board">' + ORDER_COLS.map(function (col, ci) {
       var list = D.orders.filter(function (o) { return o.status === col.id; });
