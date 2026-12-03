@@ -530,3 +530,13 @@ button.chip{cursor:pointer;min-height:40px}
 .howto-job ol{margin:10px 0;padding-left:22px}
 .howto-job li{padding:4px 0}
 #lowKinds{margin:0 0 12px}
+/* packaging to order */
+.pack-block{margin:0 0 22px}
+.pack-block .card-k{margin-bottom:8px}
+.pack-card{margin:0 0 12px}
+.pack-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.pack-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.pack-note{margin:10px 0 0}
+.pack-st{margin-top:10px;max-width:240px}
+.pack-total{padding:8px 0 0;font-size:16px}
+@media (max-width:720px){.pack-facts{grid-template-columns:1fr}}

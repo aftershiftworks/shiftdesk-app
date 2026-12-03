@@ -682,7 +682,7 @@
   function waitingRows() {
     var rows = [];
     D.orders.forEach(function (o) { if (o.status !== 'shipped') rows.push({ kind: 'Order to ship', what: (o.orderId || 'Order') + (o.items ? ': ' + o.items : ''), since: o.paidAt || (o.created || '').slice(0, 10), auto: true, href: '#orders' }); });
-    ((D.restock.resupply || {}).rows || []).forEach(function (x) { if (x.status === 'Ordered') rows.push({ kind: 'Supply ordered', what: x.item || x.name || x.id, since: (x.statusAt || '').slice(0, 10), auto: true, href: '#restock' }); });
+    ((D.restock.resupply || {}).rows || []).forEach(function (x) { if (x.status === 'Ordered') rows.push({ kind: 'Supply ordered', what: x.item || x.name || x.id, since: (x.statusAt || '').slice(0, 10), auto: true, href: '#restock', url: x.url, from: x.where }); });
     (D.waiting || []).forEach(function (w) { rows.push({ id: w.id, kind: w.kind || 'Other', what: w.what, from: w.from, since: w.since, expected: w.expected, done: w.done, doneAt: w.doneAt }); });
     rows.forEach(function (r) { var d = r.since ? parseISO(r.since) : null; r.days = d && !isNaN(d) ? Math.max(0, Math.floor((new Date() - d) / 86400000)) : null; });
     return rows;
@@ -867,7 +867,7 @@
   function waitRow(r) {
     var late = r.expected && parseISO(r.expected) < new Date() && !r.done;
     return '<div class="wait-row' + (r.done ? ' is-done' : '') + '"><div class="wait-days"><b>' + (r.days === null ? '?' : r.days) + '</b><span>' + (r.days === 1 ? 'day' : 'days') + '</span></div><div class="wait-main"><div class="wait-what">' + esc(r.what || '') + '</div><div class="small muted">' + esc(r.kind) + (r.from ? ' · ' + esc(r.from) : '') + (r.since ? ' · since ' + esc(r.since) : ' · start date Unknown') + (r.expected ? ' · expected ' + esc(r.expected) : '') + (late ? ' <span class="tag low">LATE</span>' : '') + '</div></div>' +
-      (r.auto ? '<a class="btn sm" href="' + r.href + '">Open</a>' : '<button class="btn sm" data-act="waitDone" data-id="' + esc(r.id) + '">' + (r.done ? 'Not yet' : 'Arrived') + '</button><button class="btn sm ghost" data-act="waitDel" data-id="' + esc(r.id) + '">Remove</button>') + '</div>';
+      (r.url ? '<a class="btn sm" href="' + esc(r.url) + '" target="_blank" rel="noopener">Open link</a>' : '') + (r.auto ? '<a class="btn sm" href="' + r.href + '">Open</a>' : '<button class="btn sm" data-act="waitDone" data-id="' + esc(r.id) + '">' + (r.done ? 'Not yet' : 'Arrived') + '</button><button class="btn sm ghost" data-act="waitDel" data-id="' + esc(r.id) + '">Remove</button>') + '</div>';
   }
   function heroHTML() {
     var n = nextStep(), pr = dayProgress(), sk = streakInfo();
@@ -1712,7 +1712,8 @@
 
   /* ---------- 5 Restock ---------- */
   function pageRestock() {
-    var h = head('Restock', 'Your shopping list. Low stock lands here on its own.');
+    var h = head('Restock', 'Your shopping list and the packaging to order, with links.');
+    h += resupplyHTML();
     h += '<div class="banner">Prices here are only what someone actually saw, with the date and the store. Prices change, so check the link before you buy. Nothing here buys anything.</div>';
     var low = lowItems();
     var list = low.concat(D.inventory.filter(function (it) { return it.onList && low.indexOf(it) < 0; }));
@@ -1722,7 +1723,7 @@
     h += '</section><section class="section"><div class="section-title"><h2>Everything I buy</h2></div>';
     D.inventory.filter(function (it) { return list.indexOf(it) < 0; }).forEach(function (it) { h += restockCard(it, false); });
     h += '</section>';
-    h += resupplyHTML();
+
     var deals = D.restock.deals.slice().sort(function (a, b) { return (b.seen || '').localeCompare(a.seen || ''); });
     h += '<section class="section"><div class="section-title"><h2>Deal finds</h2><span class="muted small">Grok Bot and the other bots add rows here</span></div>';
     h += deals.length ? '<div class="table-wrap"><table><thead><tr><th>Item</th><th class="num">Price</th><th>Seen</th><th>Where</th><th>Found by</th><th></th></tr></thead><tbody>' + deals.map(function (d) {
@@ -1739,16 +1740,37 @@
       '<label class="f"><span>Note</span><input class="in" name="note"></label></div><div class="btn-row"><button class="btn primary" type="submit">Add deal</button></div></form></div></details></section>';
     return h;
   }
+  var PACK_STATUSES = ['Not ordered', 'In cart, not ordered', 'Ordered', 'Have it', 'Skip'];
+  function packTag(st) { return st === 'Ordered' || st === 'Have it' ? 'ok' : st === 'In cart, not ordered' ? 'low' : 'unk'; }
+  function packCard(x) {
+    var per = x.perUnit || x.perLamp || '';
+    return '<div class="card pack-card" id="rs-' + esc(x.id) + '"><div class="pack-top"><div><b>' + esc(x.item) + '</b> <span class="tag ' + packTag(x.status) + '">' + esc(x.status || 'Not ordered') + '</span>' +
+      '<div class="small muted">' + (x.qty ? esc(x.qty) + (x.where ? ' · ' : '') : '') + esc(x.where || '') + '</div></div>' +
+      '<div class="btn-row">' + (x.url ? '<a class="btn sm primary" href="' + esc(x.url) + '" target="_blank" rel="noopener">Open link</a>' : '') +
+      (x.status !== 'Ordered' && x.status !== 'Have it' && x.status !== 'Skip' ? '<button class="btn sm" data-act="resupplyOrdered" data-id="' + esc(x.id) + '">I ordered this</button>' : '') + '</div></div>' +
+      '<div class="pack-facts"><div><div class="small muted">Price</div>' + (x.price ? esc(x.price) : '<span class="unknown">' + UNKNOWN + '</span>') + (x.label ? ' <span class="tag unk">' + esc(x.label) + '</span>' : '') + '</div>' +
+      (per ? '<div><div class="small muted">Per box or unit</div>' + esc(per) + '</div>' : '') +
+      (x.seen ? '<div><div class="small muted">Price seen</div>' + esc(x.seen) + '</div>' : '') + '</div>' +
+      (x.note ? '<p class="small muted pack-note">' + esc(x.note) + '</p>' : '') +
+      '<label class="f pack-st"><span>Status</span><select class="in sm" data-change="resupplyStatus" data-id="' + esc(x.id) + '">' + PACK_STATUSES.map(function (st) { return '<option' + (x.status === st ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></label></div>';
+  }
   function resupplyHTML() {
-    var r = D.restock.resupply; if (!r || !r.rows) return '';
-    var h = '<section class="section" id="resupply"><div class="section-title"><h2>Resupply list (boxes, padding, cards)</h2><span class="muted small">Nothing ordered</span></div>' + (r.note ? '<div class="banner">' + esc(r.note) + '</div>' : '');
-    h += '<div class="table-wrap"><table><thead><tr><th>Item</th><th>Price</th><th class="num">Per unit</th><th>Status</th></tr></thead><tbody>' + r.rows.map(function (x) {
-      return '<tr id="rs-' + esc(x.id) + '"><td><b>' + esc(x.item) + '</b><div class="small muted">' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.where) + '</a>' : esc(x.where)) + (x.qty ? ' · qty ' + esc(x.qty) : '') + '</div>' + (x.note ? '<div class="small muted">' + esc(x.note) + '</div>' : '') + '</td>' +
-        '<td>' + (x.price ? esc(x.price) + estTag(x.est) + (x.label ? ' <span class="tag unk">' + esc(x.label) + '</span>' : '') + '<div class="small muted">seen ' + esc(x.seen || '') + '</div>' : '<span class="unknown">' + UNKNOWN + '</span>') + '</td>' +
-        '<td class="num nowrap">' + esc(x.perLamp || '') + '</td>' +
-        '<td><select class="in sm" data-change="resupplyStatus" data-id="' + esc(x.id) + '">' + ['Not ordered', 'Ordered', 'Have it', 'Skip'].map(function (st) { return '<option' + (x.status === st ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></td></tr>';
-    }).join('') + '</tbody></table></div>' + (r.source ? '<div class="source">' + esc(r.source) + '</div>' : '') + '</section>';
-    return h;
+    var r = D.restock.resupply; if (!r || !r.rows || !r.rows.length) return '';
+    var first = r.rows.filter(function (x) { return x.group === 'first'; }), alts = r.rows.filter(function (x) { return x.group === 'alts'; }), rest = r.rows.filter(function (x) { return x.group !== 'first' && x.group !== 'alts'; });
+    var open = r.rows.filter(function (x) { return x.status === 'Not ordered' || x.status === 'In cart, not ordered'; }).length;
+    var h = '<section class="section" id="resupply"><div class="section-title"><h2>Packaging to order</h2><span class="muted small">' + open + ' still to order</span></div>';
+    if (r.note) h += '<div class="banner">' + esc(r.note) + '</div>';
+    if (first.length) {
+      h += '<div class="pack-block" id="packFirst"><div class="card-k">First order, in your Amazon cart</div>';
+      if (r.cartNote) h += '<p class="small muted">' + esc(r.cartNote) + (isNum(r.cartTotal) ? ' Subtotal ' + money(r.cartTotal) + ' before tax' + (isNum(r.taxEst) ? ' (tax EST ' + r.taxEst + '%)' : '') + '.' : '') + '</p>';
+      h += first.map(packCard).join('');
+      if (isNum(r.cartTotal)) h += '<div class="pack-total"><b>Cart subtotal ' + money(r.cartTotal) + '</b><span class="small muted"> before tax. Not ordered.</span></div>';
+      h += '</div>';
+    }
+    if (alts.length) h += '<div class="pack-block" id="packAlts"><div class="card-k">Alternates, not in the cart</div>' + alts.map(packCard).join('') + '</div>';
+    if (rest.length) h += '<details class="mini" id="packFile"><summary>Also on file (' + rest.length + ')</summary>' + rest.map(packCard).join('') + '</details>';
+    if (r.source) h += '<div class="source">' + esc(r.source) + '</div>';
+    return h + '</section>';
   }
   function restockCard(it, onList) {
     var st = status(it), lp = it.lastPaid;
@@ -2053,6 +2075,7 @@
       case 'pqDone': var pq = D.printQueue.filter(function (x) { return x.id === id; })[0]; if (pq) { pq.status = 'done'; pq.doneAt = nowStamp(); var nx = D.printQueue.filter(function (x) { return x.printerId === pq.printerId && x.status === 'next'; })[0]; save(); rerender(); toast(nx ? 'Done. Next up: ' + nx.what : 'Done. Printer is free'); } break;
       case 'pqStart': var ps = D.printQueue.filter(function (x) { return x.id === id; })[0]; if (ps) { ps.status = 'on'; ps.startedAt = nowStamp(); save(); rerender(); } break;
       case 'pqDel': D.printQueue = D.printQueue.filter(function (x) { return x.id !== id; }); save(); rerender(); break;
+      case 'resupplyOrdered': var ro = ((D.restock.resupply || {}).rows || []).filter(function (x) { return x.id === id; })[0]; if (ro) { ro.status = 'Ordered'; ro.statusBy = who(); ro.statusAt = nowStamp(); save(); rerender(); toast('Marked as ordered. It now shows on Waiting on.'); } break;
       case 'followDone': var fo = D.orders.filter(function (x) { return x.id === id; })[0]; if (fo) { fo.followUpDone = nowStamp(); save(); rerender(); toast('Marked as sent'); } break;
       case 'secToggle':
         ui.sec = ui.sec || {}; var secEl = document.getElementById('sec-' + id); var nowOpen = !(secEl && secEl.classList.contains('is-open'));
@@ -2187,7 +2210,7 @@
     var id = el.getAttribute('data-id'), u;
     switch (a) {
       case 'lampField': lampById(id)[el.getAttribute('data-field')] = el.value; save(); toast('Saved'); break;
-      case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); toast('Saved'); } break;
+      case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); rerender(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;
       case 'creatorStatus': var cs2 = D.creators.filter(function (x) { return x.id === id; })[0]; if (cs2) { cs2.status = el.value; cs2.statusBy = who(); cs2.statusAt = nowStamp(); save(); toast('Saved'); } break;
