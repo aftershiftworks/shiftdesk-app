@@ -16,8 +16,27 @@
     { id: 'today', name: 'Today' }, { id: 'lamps', name: 'Lamps' }, { id: 'money', name: 'Money' },
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
-    { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' }
+    { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' },
+    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }
   ];
+  // Six sections in the menu. Every feature lives as a tab inside one of them.
+  var SECTIONS = [
+    { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['chat', 'Chat with Grok']] },
+    { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money']] },
+    { id: 's-products', name: 'Products', icon: 'lamps', tabs: [['lamps', 'Products'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
+    { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content']] },
+    { id: 's-accounts', name: 'Accounts', icon: 'links', tabs: [['links', 'My Accounts']] },
+    { id: 's-settings', name: 'Settings', icon: 'settings', tabs: [['settings', 'Settings']] }
+  ];
+  function sectionOf(page) { for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].tabs.some(function (t) { return t[0] === page; })) return SECTIONS[i]; return SECTIONS[0]; }
+  function secHref(sc) { var last = ui.lastTab && ui.lastTab[sc.id]; return '#' + (last && sc.tabs.some(function (t) { return t[0] === last; }) ? last : sc.tabs[0][0]); }
+  function secBadge(sc) { return sc.tabs.reduce(function (a, t) { return a + badgeFor(t[0]); }, 0); }
+  function tabsHTML(page) {
+    var sc = sectionOf(page); if (sc.tabs.length < 2) return '';
+    return '<nav class="tabs" id="tabs" aria-label="' + esc(sc.name) + '">' + sc.tabs.map(function (t) { var n = badgeFor(t[0]); return '<a href="#' + t[0] + '" class="tab' + (t[0] === page ? ' active' : '') + '">' + esc(t[1]) + (n ? '<span class="tab-n">' + n + '</span>' : '') + '</a>'; }).join('') + '</nav>';
+  }
+  var AD_PLATFORMS = ['Etsy Ads', 'Meta (Facebook and Instagram)', 'TikTok', 'Pinterest', 'Google', 'Other'];
+  var TIMELINE = [['printed', 'Printed'], ['assembled', 'Assembled'], ['photographed', 'Photographed'], ['listed', 'Listed'], ['sold', 'Sold']];
   // Owner pages (the ones you manage from), not the public shop pages. Each one is editable on the My Accounts page.
   var DEFAULT_LINKS = [
     { id: 'etsy', name: 'Etsy Shop Manager', url: 'https://www.etsy.com/your/shops/me/dashboard', note: 'Listings, orders, stats' },
@@ -109,6 +128,12 @@
     if (d.settings.twoBoxLive === undefined) d.settings.twoBoxLive = false;
     if (!Array.isArray(d.links)) d.links = (s.links && s.links.length ? s.links : DEFAULT_LINKS).map(function (x) { return Object.assign({}, x); });
     if (!isObj(d.dayLog)) d.dayLog = {};
+    if (!Array.isArray(d.waiting)) d.waiting = [];
+    if (!Array.isArray(d.recaps)) d.recaps = [];
+    if (d.money.goalBy === undefined) d.money.goalBy = null;
+    d.lamps.forEach(function (L) { if (!L.type) L.type = 'Lamp'; });
+    d.units.forEach(function (u) { if (!u.productId) u.productId = u.lampId; if (!isObj(u.timeline)) u.timeline = {}; });
+    if (!Array.isArray(d.content.doneLog)) d.content.doneLog = [];
     if (d.money.goal === undefined) d.money.goal = null;
     if (!d.settings.dispatchDays) d.settings.dispatchDays = 3;
     d.orders.forEach(function (o) {
@@ -467,6 +492,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     chev: '<path d="M9 6l6 6-6 6"/>',
+    box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
     out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.9 2.5-5 .3 1.6 1 2.6 2 3 0-3 0-5.5.5-8z"/>'
   };
@@ -478,25 +504,32 @@
     if (!n) return '<span class="nu-btn nu-none">' + ic('check') + '<span class="nu-label">Next up</span><span class="nu-text">Nothing left today</span></span>';
     return '<button type="button" class="nu-btn" data-act="goNext" data-id="' + esc(n.task.id) + '">' + ic('arrow') + '<span class="nu-label">Next up</span><span class="nu-text">' + esc(n.step ? n.step.text : n.task.title) + '</span></button>';
   }
+  function filamentAlertHTML() {
+    var low = lowItems().filter(function (it) { return it.group === 'filament'; });
+    if (!low.length) return '';
+    return '<a class="nu-alert" href="#restock" id="filAlert">Filament low: ' + esc(low.map(function (it) { return it.name; }).slice(0, 2).join(', ')) + (low.length > 2 ? ' and ' + (low.length - 2) + ' more' : '') + '</a>';
+  }
   function renderNextUp() {
     var el = $('#nextUp');
     if (!el) { el = document.createElement('div'); el.id = 'nextUp'; el.className = 'next-up'; document.body.appendChild(el); }
-    var html = nextUpHTML();
+    var html = nextUpHTML() + filamentAlertHTML();
     el.innerHTML = html;
     var side = $('#sideNext'); if (side) side.innerHTML = html;
     document.body.classList.add('has-next');
   }
   function renderNav() {
     var r = route();
-    $('#nav').innerHTML = PAGES.map(function (p, i) {
-      var n = badgeFor(p.id);
-      return '<li><a href="#' + p.id + '" class="' + (r.page === p.id ? 'active' : '') + '">' + ic(p.id) + '<span class="nl">' + esc(p.name) + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</a></li>';
+    var cur0 = sectionOf(r.page); ui.lastTab = ui.lastTab || {}; ui.lastTab[cur0.id] = r.page;
+    $('#nav').innerHTML = SECTIONS.map(function (sc) {
+      var n = secBadge(sc);
+      return '<li><a href="' + secHref(sc) + '" data-sec="' + sc.id + '" class="' + (sc === cur0 ? 'active' : '') + '">' + ic(sc.icon) + '<span class="nl">' + esc(sc.name) + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</a></li>';
     }).join('');
     var bn = $('#bottomNav');
-    if (bn) bn.innerHTML = ['today', 'lamps', 'orders', 'content'].map(function (id) {
-      var p = PAGES.filter(function (x) { return x.id === id; })[0]; var n = badgeFor(id);
-      return '<a href="#' + id + '" class="' + (r.page === id ? 'active' : '') + '">' + ic(id) + '<span class="bl">' + esc(id === 'content' ? 'Content' : p.name) + '</span>' + (n ? '<span class="dot">' + n + '</span>' : '') + '</a>';
-    }).join('') + '<button type="button" data-act="menu" class="' + (['today', 'lamps', 'orders', 'content'].indexOf(r.page) < 0 ? 'active' : '') + '">' + ic('more') + '<span class="bl">More</span></button>';
+    var quick = SECTIONS.slice(0, 4);
+    if (bn) bn.innerHTML = quick.map(function (sc) {
+      var n = secBadge(sc), short = sc.id === 's-om' ? 'Orders' : sc.name;
+      return '<a href="' + secHref(sc) + '" data-sec="' + sc.id + '" class="' + (sc === cur0 ? 'active' : '') + '">' + ic(sc.icon) + '<span class="bl">' + esc(short) + '</span>' + (n ? '<span class="dot">' + n + '</span>' : '') + '</a>';
+    }).join('') + '<button type="button" data-act="menu" class="' + (quick.indexOf(cur0) < 0 ? 'active' : '') + '">' + ic('more') + '<span class="bl">More</span></button>';
     renderSideFoot();
     var cur = PAGES.filter(function (p) { return p.id === r.page; })[0];
     $('#topTitle').textContent = cur ? cur.name : 'Shift Desk';
@@ -526,8 +559,8 @@
     pendingRender = false; formDirty = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings }[r.page] || pageToday;
-    $('#page').innerHTML = modeStripHTML() + fn(r.arg);
+    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting }[r.page] || pageToday;
+    $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
     renderNextUp();
     if (r.page === 'chat' && !keepScroll) setTimeout(function () { window.scrollTo(0, document.body.scrollHeight); }, 0);
@@ -634,6 +667,33 @@
     while (days[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
     return { n: n, today: today, any: Object.keys(days).length > 0 };
   }
+  function waitingRows() {
+    var rows = [];
+    D.orders.forEach(function (o) { if (o.status !== 'shipped') rows.push({ kind: 'Order to ship', what: (o.orderId || 'Order') + (o.items ? ': ' + o.items : ''), since: o.paidAt || (o.created || '').slice(0, 10), auto: true, href: '#orders' }); });
+    ((D.restock.resupply || {}).rows || []).forEach(function (x) { if (x.status === 'Ordered') rows.push({ kind: 'Supply ordered', what: x.item || x.name || x.id, since: (x.statusAt || '').slice(0, 10), auto: true, href: '#restock' }); });
+    (D.waiting || []).forEach(function (w) { rows.push({ id: w.id, kind: w.kind || 'Other', what: w.what, from: w.from, since: w.since, expected: w.expected, done: w.done, doneAt: w.doneAt }); });
+    rows.forEach(function (r) { var d = r.since ? parseISO(r.since) : null; r.days = d && !isNaN(d) ? Math.max(0, Math.floor((new Date() - d) / 86400000)) : null; });
+    return rows;
+  }
+  function pageWaiting() {
+    var rows = waitingRows(), open = rows.filter(function (r) { return !r.done; }), closed = rows.filter(function (r) { return r.done; });
+    var h = head('Waiting on', 'Orders to ship, supplies on the way, anything you are expecting. Days waiting count from the date you put in.');
+    h += open.length ? '<div class="wait-list" id="waitList">' + open.sort(function (a, b) { return (b.days || 0) - (a.days || 0); }).map(waitRow).join('') + '</div>' : '<div class="empty">Nothing you are waiting on. Add one below when you order something.</div>';
+    h += '<details class="adder" id="addWait"><summary>+ Add something you are waiting on</summary><div class="inner"><form data-form="waitSave" class="form-grid">' +
+      '<label class="f"><span>What</span><input class="in" name="what" required placeholder="Keyring blanks, 200 pack"></label>' +
+      '<label class="f"><span>Kind</span><select class="in" name="kind"><option>Supply</option><option>Order</option><option>Payout</option><option>Other</option></select></label>' +
+      '<label class="f"><span>From</span><input class="in" name="from" placeholder="Amazon, Etsy, a buyer"></label>' +
+      '<label class="f"><span>Since</span><input class="in" type="date" name="since" value="' + todayISO() + '"></label>' +
+      '<label class="f"><span>Expected (optional)</span><input class="in" type="date" name="expected"></label>' +
+      '<label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Add</button></label></form></div></details>';
+    if (closed.length) h += '<details class="mini"><summary>Arrived (' + closed.length + ')</summary>' + closed.map(waitRow).join('') + '</details>';
+    return h;
+  }
+  function waitRow(r) {
+    var late = r.expected && parseISO(r.expected) < new Date() && !r.done;
+    return '<div class="wait-row' + (r.done ? ' is-done' : '') + '"><div class="wait-days"><b>' + (r.days === null ? '?' : r.days) + '</b><span>' + (r.days === 1 ? 'day' : 'days') + '</span></div><div class="wait-main"><div class="wait-what">' + esc(r.what || '') + '</div><div class="small muted">' + esc(r.kind) + (r.from ? ' · ' + esc(r.from) : '') + (r.since ? ' · since ' + esc(r.since) : ' · start date Unknown') + (r.expected ? ' · expected ' + esc(r.expected) : '') + (late ? ' <span class="tag low">LATE</span>' : '') + '</div></div>' +
+      (r.auto ? '<a class="btn sm" href="' + r.href + '">Open</a>' : '<button class="btn sm" data-act="waitDone" data-id="' + esc(r.id) + '">' + (r.done ? 'Not yet' : 'Arrived') + '</button><button class="btn sm ghost" data-act="waitDel" data-id="' + esc(r.id) + '">Remove</button>') + '</div>';
+  }
   function heroHTML() {
     var n = nextStep(), pr = dayProgress(), sk = streakInfo();
     var h = '<div class="hero card" id="hero"><div class="hero-top"><div class="hero-main"><div class="card-k">' + ic('arrow') + 'Do this now</div>';
@@ -647,7 +707,7 @@
     h += '</div><div class="streak" id="streak">' + ic('flame') + '<div class="streak-n">' + sk.n + '</div><div class="streak-k">' + (sk.n === 1 ? 'day' : 'days') + ' in a row</div><div class="streak-s">' + (sk.any ? (sk.today ? 'Today counts.' : 'Tick one step to keep it going.') : 'Starts with your first tick.') + '</div></div></div>';
     h += '<div class="prog" id="dayProgress"><div class="prog-track"><i class="prog-fill" style="width:' + pr.pct + '%"></i>' +
       [25, 50, 75, 100].map(function (a) { return '<span class="prog-mark' + (pr.pct >= a ? ' hit' : '') + '" style="left:' + a + '%"></span>'; }).join('') + '</div>' +
-      '<div class="prog-row"><span class="prog-msg" id="milestone">' + esc(pr.m.text) + '</span><span class="prog-n">' + pr.dn + ' of ' + pr.tot + ' steps · ' + pr.pct + '%</span></div></div>';
+      '<div class="prog-row"><span class="prog-msg" id="milestone">' + esc(pr.m.text) + '</span><span class="prog-n">' + pr.dn + ' of ' + pr.tot + ' steps · ' + pr.pct + '%</span></div></div>' + chanceHTML(true);
     return h + '</div>';
   }
   function winsList() {
@@ -669,7 +729,7 @@
   }
   function pageToday() {
     var t = D.today, total = t.tasks.length, done = t.tasks.filter(function (x) { return x.done; }).length;
-    var h = head('Today', niceDate(todayISO()) + ' · ' + done + ' of ' + total + ' done', toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy'));
+    var h = head('Today', niceDate(todayISO()) + ' · ' + done + ' of ' + total + ' done', '<div class="btn-row" style="margin:0">' + toggleHTML('top3Only', ui.top3Only, 'Just the top 3') + toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy') + '</div>');
     if (t.date && t.date !== todayISO()) h += '<div class="banner">This list was made for ' + niceDate(t.date) + '. Tick what still matters, delete the rest, or ask Grok for a fresh list.</div>';
     if (ui.lowEnergy) {
       var n = nextStep();
@@ -684,6 +744,10 @@
     h += '<div class="today-grid"><div class="card top3" id="top3"><div class="card-k">The 3 that matter most</div><ol class="top3-list">' + (top.length ? top.map(function (x, i) {
       return '<li class="' + (x.done ? 'is-done' : '') + '"><span class="num-badge">' + (x.done ? ic('check') : (i + 1)) + '</span><a href="#today" data-act="jump" data-id="' + esc(x.id) + '">' + esc(x.title) + '</a>' + (x.done ? ' <span class="tag ok">DONE</span>' : '') + '</li>';
     }).join('') : '<li class="muted">Open a task and tap "Put in top 3".</li>') + '</ol></div>' + batchCard() + '</div>';
+    if (ui.top3Only) {
+      h += '<section class="section" id="top3Plan"><div class="section-title"><h2>Low energy plan: just these 3</h2><button class="btn sm ghost" data-act="top3Only">Show the full list</button></div><ul class="tasks">' + top.map(function (x) { return taskHTML('today', x); }).join('') + '</ul><p class="muted small">Everything else waits. Finish these and the day still counts.</p></section>';
+      return h;
+    }
     var firstOpen = null;
     t.sections.forEach(function (s) { if (!firstOpen && t.tasks.some(function (x) { return x.sectionId === s.id && !x.done; })) firstOpen = s.id; });
     t.sections.forEach(function (s) {
@@ -700,6 +764,50 @@
     h += '<details class="adder" id="addTask"><summary>+ Add a task</summary><div class="inner">' + taskForm('today', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="newDay">Start a new day (untick everything)</button></div>';
     return h;
+  }
+
+  /* ---------- The Pulse: orders and money at a glance ---------- */
+  function pagePulse() {
+    var now = new Date(), ws = weekStart(now), we = new Date(ws); we.setDate(ws.getDate() + 7);
+    var week = sums(function (e) { var d = parseISO(e.date); return d >= ws && d < we; });
+    var month = sums(function (e) { var d = parseISO(e.date); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
+    var all = sums(function () { return true; });
+    var h = head('The Pulse', 'Orders and money at a glance.');
+    h += '<div class="pulse-grid">' + ORDER_COLS.map(function (c) { var n = D.orders.filter(function (o) { return o.status === c.id; }).length; return '<a class="pulse-tile" href="#orders"><b>' + n + '</b><span>' + esc(c.short) + '</span></a>'; }).join('') + '</div>';
+    h += readyToPackHTML();
+    h += '<div class="grid3" style="margin-bottom:18px">' + statBlock('This week', week, 'pWeek') + statBlock('This month', month, 'pMonth') + statBlock('Spent so far (all time)', { inn: all.inn, out: all.out, net: -all.out }, 'pSpent') + '</div>';
+    h += '<div class="grid2" style="margin-bottom:24px"><div class="card" style="margin:0">' + chanceHTML() + '</div>' + forecastHTML().replace('class="card"', 'class="card" style="margin:0"') + '</div>';
+    return h;
+  }
+  // Next order to pack: the oldest paid order not packed yet.
+  function readyToPackHTML() {
+    var list = D.orders.filter(function (o) { return o.status === 'reserved' || o.status === 'printing'; }).sort(function (a, b) { return String(a.paidAt || '9').localeCompare(String(b.paidAt || '9')); });
+    var o = list[0];
+    var h = '<div class="card pack-next" id="packNext"><div class="card-k">' + ic('box') + 'Next order to pack</div>';
+    if (!o) return h + '<div class="muted">No orders waiting to pack.</div></div>';
+    var ob = oldBoxDims(), pd = D.money.calc.packDefaults || {};
+    var box = o.twoBoxes ? 'Two boxes: lamp ' + [o.lampL || pd.lampL, o.lampW || pd.lampW, o.lampH || pd.lampH].join('x') + ', shade ' + [o.shadeL || pd.shadeL, o.shadeW || pd.shadeW, o.shadeH || pd.shadeH].join('x') + ' in' : 'Old box ' + [o.lampL || ob.L, o.lampW || ob.W, o.lampH || ob.H].join('x') + ' in';
+    var wt = isNum(o.lampPounds) ? o.lampPounds + ' lb' + (o.twoBoxes ? (isNum(o.shadePounds) ? ' + ' + o.shadePounds + ' lb' : ' + shade Unknown, weigh it') : '') : 'Unknown, weigh it packed';
+    var cid = o.twoBoxes ? 'ups2' : 'old', costs = (D.money.calc.destinations || []).map(function (d) { return d.cost && d.cost[cid]; }).filter(isNum).sort(function (a, b) { return a - b; });
+    var price = costs.length ? money(costs[0]) + ' to ' + money(costs[costs.length - 1]) + ' (quoted range, exact price shows in Pirate Ship once weighed)' : 'Unknown';
+    return h + '<div class="pack-title">' + esc(o.orderId || 'Order') + ' · ' + esc(o.items || '') + '</div><dl class="facts"><dt>Box</dt><dd>' + esc(box) + (o.dimsDefault ? ' <span class="tag est">DEFAULT</span>' : '') + '</dd><dt>Weight</dt><dd>' + esc(wt) + '</dd><dt>Pirate Ship price</dt><dd>' + esc(price) + ' <span class="tag est">EST</span></dd><dt>Ship to</dt><dd>' + esc([o.city, o.state, o.zipcode].filter(Boolean).join(' ') || 'Unknown') + '</dd></dl><a class="btn sm" href="#orders">Open Orders</a></div>';
+  }
+  // Paste an Etsy or Shopify order email or a few lines; fills the order form. Nothing saves until you tap Save.
+  function parseOrderText(t) {
+    var d = {}, lines = String(t || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var m = t.match(/order\s*(?:number|no\.?|#|id)?\s*[:#]?\s*#?\s*([A-Z0-9][A-Z0-9-]{3,})/i); if (m) d.orderId = m[1];
+    m = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/); if (m) d.email = m[0];
+    var csz = -1; lines.forEach(function (l, i) { if (csz < 0 && /^(.+?),?\s+([A-Z]{2})\s+(\d{5})(?:-\d{4})?$/.test(l)) csz = i; });
+    if (csz >= 0) {
+      var mm = lines[csz].match(/^(.+?),?\s+([A-Z]{2})\s+(\d{5})/); d.city = mm[1].replace(/,$/, ''); d.state = mm[2]; d.zipcode = mm[3];
+      if (csz >= 1) d.address = lines[csz - 1];
+      if (csz >= 2) { if (/^(apt|unit|suite|ste|#)/i.test(lines[csz - 1]) && csz >= 3) { d.address2 = lines[csz - 1]; d.address = lines[csz - 2]; d.name = lines[csz - 3]; } else d.name = lines[csz - 2]; }
+    }
+    var sh = lines.findIndex(function (l) { return /^ship(ping)?\s*(to|address)\s*:?$/i.test(l); }); if (sh >= 0 && lines[sh + 1] && !d.name) d.name = lines[sh + 1];
+    m = t.match(/(cactus|glove|pumpkin|keychain|keyring|sphere|cube|orbit)[^\n]*/i); if (m) d.items = m[0].slice(0, 80);
+    d.channel = /etsy/i.test(t) ? 'Etsy' : (/shopify/i.test(t) ? 'Shopify' : '');
+    m = t.match(/(20\d\d-\d\d-\d\d)/); d.paidAt = m ? m[1] : todayISO();
+    return d;
   }
 
   /* ---------- My Accounts (owner links) ---------- */
@@ -743,7 +851,7 @@
       '<label class="f"><span>Batch</span><input class="in" data-change="lampField" data-id="' + esc(L.id) + '" data-field="batch" value="' + esc(L.batch || '') + '" placeholder="' + UNKNOWN + '"></label></div>' +
       '<p class="muted small">Logged as built in this app: <b id="buildCount">' + builds + '</b></p>' +
       buildButtons(L, builds) +
-      (ui.lastBuild && ui.lastBuild.lampId === L.id ? buildResultHTML(ui.lastBuild) : '') + '</div>';
+      (ui.lastBuild && ui.lastBuild.lampId === L.id ? buildResultHTML(ui.lastBuild) + filmReminderHTML(L.id) : '') + '</div>';
     if (L.facts && L.facts.length) h += '<section class="section"><div class="section-title"><h2>Facts</h2></div><dl class="facts">' + L.facts.map(function (f) { return '<dt>' + esc(f.label) + '</dt><dd>' + unk(f.value) + estTag(f.est) + (f.source ? '<div class="source">' + esc(f.source) + '</div>' : '') + '</dd>'; }).join('') + '</dl></section>';
     h += '<section class="section"><div class="section-title"><h2>Parts used per lamp</h2><a class="small" href="#parts">Change amounts</a></div>';
     if (L.usage && L.usage.length) {
@@ -776,6 +884,15 @@
   }
   function unitStateName(st) { return st || 'state Unknown, needs Mike'; }
   var UNIT_STATES = ['printing', 'printed', 'assembled', 'checked', 'reserved', 'packed', 'handed to carrier', 'failed'];
+  // Timeline works for any product: tap a stage to stamp it with the time, tap again to clear it.
+  function timelineHTML(u) {
+    var order = ['printing', 'printed', 'assembled', 'checked', 'reserved', 'packed', 'handed to carrier'];
+    var si = order.indexOf(u.state);
+    return '<div class="timeline" id="tl-' + esc(u.id) + '">' + TIMELINE.map(function (st) {
+      var t = (u.timeline || {})[st[0]], fromState = !t && ((st[0] === 'printed' && si >= 1) || (st[0] === 'assembled' && si >= 2) || (st[0] === 'sold' && si >= 4));
+      return '<button type="button" class="tl-step' + (t || fromState ? ' on' : '') + '" data-act="tl" data-id="' + esc(u.id) + '" data-stage="' + st[0] + '"><span class="tl-dot"></span><span class="tl-n">' + st[1] + '</span><span class="tl-t">' + (t ? esc(niceDT(t.at)) : (fromState ? 'from state' : 'not yet')) + '</span></button>';
+    }).join('') + '</div>';
+  }
   function unitsHTML(L) {
     var list = D.units.filter(function (u) { return u.lampId === L.id; });
     var tmpl = L.qcTemplate || [];
@@ -784,7 +901,7 @@
     h += '<ul class="tasks">' + list.map(function (u) {
       var key = 'unit:' + u.id, n = (u.checks || []).filter(function (c) { return c && c.by === 'Mike'; }).length, passed = unitPassed(u);
       return '<li class="task ' + (isOpen(key) ? 'open' : '') + '" id="unit-' + esc(u.id) + '"><div class="t-row"><span class="tag ' + (passed ? 'ok' : 'unk') + '" style="margin:6px 0 0">' + (passed ? 'PASSED' : n + ' of 5') + '</span><button class="t-title" data-act="toggle" data-key="' + key + '">' + esc(u.id) + '<span class="chev">&#9656;</span><span class="t-meta">' + esc(u.state || '') + (u.reservedFor ? ' · reserved for ' + esc(u.reservedFor) : '') + '</span></button></div><div class="t-detail">' +
-        (u.note ? '<p class="muted small">' + esc(u.note) + '</p>' : '') +
+        (u.note ? '<p class="muted small">' + esc(u.note) + '</p>' : '') + timelineHTML(u) +
         '<div class="form-grid"><label class="f"><span>State</span><select class="in" data-change="unitField" data-field="state" data-id="' + esc(u.id) + '">' + UNIT_STATES.map(function (st) { return '<option' + (u.state === st ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></label>' +
         '<label class="f"><span>Reserved for order</span><input class="in" data-change="unitField" data-field="reservedFor" data-id="' + esc(u.id) + '" value="' + esc(u.reservedFor || '') + '" placeholder="blank = free to sell"></label></div>' +
         '<ul class="steps qc">' + tmpl.map(function (txt, i) {
@@ -804,6 +921,10 @@
     return h + '<ul class="steps">' + list.map(function (c, i) {
       return '<li class="' + (c.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="lampCheck" data-id="' + esc(L.id) + '" data-field="' + field + '" data-i="' + i + '" ' + (c.done ? 'checked' : '') + '><span>' + esc(c.text) + (c.how ? '<br><span class="small muted">' + esc(c.how) + '</span>' : '') + '</span></li>';
     }).join('') + '</ul></section>';
+  }
+  function filmReminderHTML(lampId) {
+    var L = lampById(lampId); if (!L) return '';
+    return '<div class="banner info" id="filmReminder"><b>Film this build.</b> A 10 second clip of the ' + esc(L.short || L.name) + ' lit up, while it is on the bench. <button class="btn sm" data-act="filmTask" data-id="' + esc(L.id) + '">Add to Content</button></div>';
   }
   function buildResultHTML(b) {
     var h = '<div class="banner info" id="buildResult"><b>Logged a build.</b> ';
@@ -855,6 +976,76 @@
   function statBlock(label, s, id) {
     return '<div class="stat" id="' + id + '"><div class="k">' + esc(label) + '</div><div class="v ' + (s.net >= 0 ? 'pos' : 'neg') + '">' + money(s.net) + '</div><div class="small muted">In ' + money(s.inn) + ' · Out ' + money(s.out) + '</div></div>';
   }
+  // Estimate only. Uses logged sales (money in), open orders, stock that is ready, and ad spend. Never invents a sale.
+  function forecast() {
+    var now = new Date(), ins = D.money.entries.filter(function (e) { return e.type === 'in' && num(e.amount) > 0; });
+    var monthStart = new Date(now.getFullYear(), now.getMonth(), 1), monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59);
+    var by = D.money.goalBy ? parseISO(D.money.goalBy) : monthEnd; if (isNaN(by)) by = monthEnd;
+    var inMonth = ins.filter(function (e) { var d = parseISO(e.date); return d >= monthStart && d <= now; }).reduce(function (a, e) { return a + num(e.amount); }, 0);
+    var first = ins.length ? ins.map(function (e) { return parseISO(e.date); }).sort(function (a, b) { return a - b; })[0] : null;
+    var spanDays = first ? Math.max(7, (now - first) / 86400000) : 0;
+    var avgSale = ins.length ? ins.reduce(function (a, e) { return a + num(e.amount); }, 0) / ins.length : null;
+    var prices = (D.money.calc.lamps || []).map(function (l) { return l.prices && l.prices.etsy; }).filter(isNum);
+    var listPrice = prices.length ? prices.reduce(function (a, b) { return a + b; }, 0) / prices.length : null;
+    var ready = D.units.filter(function (u) { return ['assembled', 'checked'].indexOf(u.state) >= 0 && !u.reservedFor; }).length;
+    var coming = D.units.filter(function (u) { return ['printing', 'printed'].indexOf(u.state) >= 0; }).length;
+    var openOrders = D.orders.filter(function (o) { return o.status !== 'shipped'; }).length;
+    var monthAds = D.money.entries.filter(function (e) { return e.type === 'out' && e.adPlatform && parseISO(e.date) >= monthStart; }).reduce(function (a, e) { return a + num(e.amount); }, 0);
+    var daysLeft = Math.max(0, (by - now) / 86400000);
+    var f = { inMonth: inMonth, salesCount: ins.length, avgSale: avgSale, listPrice: listPrice, ready: ready, coming: coming, openOrders: openOrders, monthAds: monthAds, by: by, daysLeft: daysLeft, enough: ins.length >= 3 && spanDays >= 7 };
+    if (f.enough) {
+      f.perDay = ins.length / spanDays; f.expSales = Math.min(f.perDay * daysLeft, ready + coming);
+      f.expected = inMonth + f.expSales * avgSale;
+    }
+    var g = num(D.money.goal);
+    if (isNum(g) && g > 0) {
+      f.goal = g; f.need = Math.max(0, Math.ceil((g - inMonth) / (avgSale || listPrice || 80)));
+      if (f.enough) {
+        var lam = f.perDay * daysLeft, p = 0, term = Math.exp(-lam);
+        for (var k = 0; k < f.need; k++) { p += term; term = term * lam / (k + 1); }
+        f.chance = f.need === 0 ? 100 : (f.need > ready + coming ? 0 : Math.round(Math.max(0, Math.min(1, 1 - p)) * 100));
+      }
+    }
+    return f;
+  }
+  function chanceHTML(compact) {
+    var f = forecast(), byTxt = f.by.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    var h = '<div class="chance" id="chance"><div class="card-k">' + ic('flame') + 'Money target <span class="tag est">EST</span></div>';
+    if (!f.goal) h += '<div class="chance-v">No target set yet.</div><div class="small muted">Set your own number on <a href="#money">Money</a>. Logged so far this month: ' + money(f.inMonth) + '.</div>';
+    else {
+      h += '<div class="chance-v"><b>' + money(f.inMonth) + '</b> of <b>' + money(f.goal) + '</b> by ' + esc(byTxt) + '</div>';
+      if (f.chance !== undefined) h += '<div class="chance-p"><b>' + f.chance + '%</b> estimated chance at your current pace. ' + (f.need ? 'About ' + f.need + ' more ' + (f.need === 1 ? 'sale' : 'sales') + ' gets you there.' : 'You are there.') + '</div>';
+      else h += '<div class="chance-p">Too little sales data for a real chance yet (needs 3 logged sales over a week). About ' + f.need + ' more ' + (f.need === 1 ? 'sale' : 'sales') + ' at ' + money(f.avgSale || f.listPrice || 80) + ' gets you there.</div>';
+    }
+    if (!compact) h += '<details class="mini"><summary>How this is worked out</summary><ul class="small muted">' +
+      '<li>Sales logged: ' + f.salesCount + (f.avgSale ? ', average ' + money(f.avgSale) : '') + '. Only money in entries count.</li>' +
+      '<li>Pace: ' + (f.enough ? (f.perDay * 7).toFixed(1) + ' sales a week' : 'Unknown, not enough sales logged') + '.</li>' +
+      '<li>Ready to sell: ' + f.ready + ' units. Coming (printing or printed): ' + f.coming + '. Sales cannot go past what you have.</li>' +
+      '<li>Open orders: ' + f.openOrders + ' (already paid, so already counted if logged).</li>' +
+      '<li>Ad spend this month: ' + money(f.monthAds) + '.</li>' +
+      '<li>List price used when there are no sales: ' + (f.listPrice ? money(f.listPrice) : 'Unknown') + '.</li>' +
+      '<li>This is an estimate, not a promise.</li></ul></details>';
+    return h + '</div>';
+  }
+  function forecastHTML() {
+    var f = forecast();
+    return '<div class="card" id="forecast"><div class="card-k">' + ic('arrow') + 'Predicted incoming <span class="tag est">EST</span></div>' +
+      (f.enough ? '<div class="goal-v"><b>' + money(f.expected) + '</b> by ' + esc(f.by.toLocaleDateString([], { month: 'short', day: 'numeric' })) + ' at your current pace</div><div class="small muted">' + money(f.inMonth) + ' logged plus about ' + f.expSales.toFixed(1) + ' more sales at ' + money(f.avgSale) + '. Capped at the ' + (f.ready + f.coming) + ' units you have or are making.</div>'
+        : '<div class="goal-v">Unknown for now</div><div class="small muted">Needs at least 3 logged sales over a week. If every ready unit sold at list price: ' + (f.listPrice ? money(f.ready * f.listPrice) : 'Unknown') + ' (' + f.ready + ' ready). That is a ceiling, not a forecast.</div>') + '</div>';
+  }
+  function adSpendHTML() {
+    var ads = D.money.entries.filter(function (e) { return e.type === 'out' && e.adPlatform; });
+    var h = '<section class="section" id="adSpend"><div class="section-title"><h2>Ad spend</h2><span class="muted small">' + money(ads.reduce(function (a, e) { return a + num(e.amount); }, 0)) + ' total</span></div>';
+    h += '<form data-form="adSave" class="form-grid card"><label class="f"><span>Day</span><input class="in" type="date" name="date" value="' + todayISO() + '"></label><label class="f"><span>Platform</span><select class="in" name="platform">' + AD_PLATFORMS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</select></label><label class="f"><span>Spent ($)</span><input class="in" name="amount" inputmode="decimal" required placeholder="0.00"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Log ad spend</button></label></form>';
+    var rows = AD_PLATFORMS.map(function (pl) {
+      var sp = ads.filter(function (e) { return e.adPlatform === pl; }).reduce(function (a, e) { return a + num(e.amount); }, 0);
+      var sales = D.money.entries.filter(function (e) { return e.type === 'in' && e.adPlatform === pl; });
+      var inn = sales.reduce(function (a, e) { return a + num(e.amount); }, 0);
+      return { pl: pl, sp: sp, n: sales.length, inn: inn };
+    }).filter(function (r) { return r.sp || r.n; });
+    h += rows.length ? '<div class="table-wrap"><table><thead><tr><th>Platform</th><th class="num">Spent</th><th class="num">Sales from ads</th><th class="num">Back per $1</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td>' + esc(r.pl) + '</td><td class="num">' + money(r.sp) + '</td><td class="num">' + r.n + ' · ' + money(r.inn) + '</td><td class="num">' + (r.sp ? '$' + (r.inn / r.sp).toFixed(2) : '<span class="faint">no spend</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">No ad spend logged. Log it by day above. To tie a sale to an ad, pick the platform under "Came from an ad" when you log the sale.</div>';
+    return h + '</section>';
+  }
   function goalHTML(inn, now) {
     var g = num(D.money.goal), has = isNum(g) && g > 0, pct = has ? Math.min(100, Math.round(100 * inn / g)) : 0;
     var mName = now.toLocaleDateString([], { month: 'long' });
@@ -862,7 +1053,7 @@
     return '<div class="card goal" id="goalStrip"><div class="goal-top"><div><div class="card-k">' + ic('money') + mName + ' goal</div>' +
       '<div class="goal-v"><b id="goalIn">' + money(inn) + '</b> in so far' + (has ? ' of <b>' + money(g) + '</b>' : '') + '</div>' +
       '<div class="small muted">Only real sales you logged below count. ' + (anyIn ? '' : 'No sales logged yet.') + '</div></div>' +
-      '<label class="f goal-in"><span>Your own number for ' + esc(mName) + ' ($)</span><input class="in" data-change="moneyGoal" inputmode="decimal" placeholder="Not set" value="' + (has ? esc(String(g)) : '') + '"></label></div>' +
+      '<div class="goal-ins"><label class="f goal-in"><span>Your own number for ' + esc(mName) + ' ($)</span><input class="in" data-change="moneyGoal" inputmode="decimal" placeholder="Not set" value="' + (has ? esc(String(g)) : '') + '"></label><label class="f goal-in"><span>By (blank = end of month)</span><input class="in" type="date" data-change="moneyGoalBy" value="' + esc(D.money.goalBy || '') + '"></label></div></div>' +
       (has ? '<div class="prog-track goal-track"><i class="prog-fill" style="width:' + pct + '%"></i></div><div class="small muted">' + pct + '% of your number' + (inn < g ? ', ' + money(g - inn) + ' to go.' : '. You hit it.') + '</div>' : '<div class="small muted">Goal not set. Type your own number and the bar shows up.</div>') + '</div>';
   }
   function pageMoney() {
@@ -872,7 +1063,7 @@
     var all = sums(function () { return true; });
     var h = head('Money', 'Every dollar in and out of the business. Log it the second it happens.');
     h += '<div class="grid3" style="margin-bottom:18px">' + statBlock('This week (Mon to Sun)', week, 'sumWeek') + statBlock('This month', month, 'sumMonth') + statBlock('All time in this app', all, 'sumAll') + '</div>';
-    h += goalHTML(month.inn, now);
+    h += goalHTML(month.inn, now) + '<div class="grid2" style="margin-bottom:24px"><div class="card" style="margin:0">' + chanceHTML() + '</div>' + forecastHTML().replace('class="card"', 'class="card" style="margin:0"') + '</div>' + adSpendHTML();
     var ed = ui.editMoney ? D.money.entries.filter(function (e) { return e.id === ui.editMoney; })[0] : null;
     var e = ed || { date: todayISO(), type: 'out' };
     h += '<div class="card"><h2>' + (ed ? 'Edit entry' : 'Log money') + '</h2><form data-form="moneySave" data-id="' + esc(ed ? ed.id : '') + '"><div class="form-grid">' +
@@ -883,7 +1074,8 @@
       '<label class="f"><span>Vendor or buyer</span><input class="in" name="vendor" value="' + esc(e.vendor || '') + '" placeholder="Amazon, Etsy, Pirate Ship..."></label>' +
       '<label class="f"><span>Note</span><input class="in" name="note" value="' + esc(e.note || '') + '"></label>' +
       '<label class="f"><span>Lamp (optional, for real profit per lamp)</span><select class="in" name="lampId"><option value="">Not tied to a lamp</option>' + D.lamps.map(function (L) { return '<option value="' + esc(L.id) + '"' + (e.lampId === L.id ? ' selected' : '') + '>' + esc(L.short || L.name) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="f"><span>Order ID (optional)</span><input class="in" name="orderRef" value="' + esc(e.orderRef || '') + '"></label></div>' +
+      '<label class="f"><span>Order ID (optional)</span><input class="in" name="orderRef" value="' + esc(e.orderRef || '') + '"></label>' +
+      '<label class="f"><span>Came from an ad (optional)</span><select class="in" name="adPlatform"><option value="">No, or not sure</option>' + AD_PLATFORMS.map(function (x) { return '<option' + (e.adPlatform === x ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label></div>' +
       '<datalist id="moneyCats">' + D.money.categories.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
       '<div class="btn-row"><button class="btn primary" type="submit">' + (ed ? 'Save changes' : 'Add entry') + '</button>' + (ed ? '<button class="btn" type="button" data-act="cancelMoney">Cancel</button>' : '') + '</div></form></div>';
     var rows = D.money.entries.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''); });
@@ -1166,6 +1358,7 @@
   function oldBoxDims() { var d = D.money.calc.oldBox || { L: 19, W: 15, H: 15 }; return d; }
   function pageOrders() {
     var h = head('Orders', 'Move each order left to right. It ships only when the carrier has it.', '<button class="btn" data-act="exportPirate">Export Pirate Ship CSV</button>');
+    h += readyToPackHTML();
     h += '<div class="banner info">A label made is not shipped. Handed to carrier needs the carrier and the date you handed it over or it was scanned. Packing supplies come off stock when an order reaches Packed. Ship from: ' + esc(D.settings.shipFrom || 'your Pirate Ship address') + ' in Pirate Ship. Promise: hand over within ' + (D.settings.dispatchDays || 3) + ' business days of the paid date.</div>';
     if (ui.csvProblems && ui.csvProblems.length) h += '<div class="banner" id="csvProblems"><b>Not exported. Fix these first, then export again:</b><ul>' + ui.csvProblems.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>';
     h += '<div class="board">' + ORDER_COLS.map(function (col, ci) {
@@ -1181,6 +1374,8 @@
       }).join('') : '<div class="small faint">Empty</div>') + '</div>';
     }).join('') + '</div>';
     var ed = ui.editOrder ? D.orders.filter(function (o) { return o.id === ui.editOrder; })[0] : null;
+    if (!ed && ui.orderDraft) ed = ui.orderDraft;
+    h += '<details class="adder" id="quickAdd"><summary>+ Quick add from a pasted order</summary><div class="inner"><label class="f"><span>Paste the order email or the ship to lines</span><textarea class="in" id="quickPaste" placeholder="Order #1234&#10;Jane Buyer&#10;12 Main St&#10;Austin, TX 78701&#10;Cactus lamp"></textarea></label><button class="btn primary" data-act="quickParse">Fill the order form</button> <span class="small muted">Nothing saves until you check it and tap Save.</span></div></details>';
     h += '<details class="adder" ' + (ed ? 'open' : '') + ' id="orderForm"><summary>' + (ed ? 'Order ' + esc(ed.orderId || '') : '+ Add an order') + '</summary><div class="inner">' + orderForm(ed) + '</div></details>';
     h += packingHelp();
     return h;
@@ -1276,14 +1471,16 @@
   function pageContent() {
     var c = D.content, total = c.steps.length, done = c.steps.filter(function (s) { return s.done; }).length;
     var h = head('Content Today', esc(c.title || '') + ' · ' + done + ' of ' + total + ' done');
-    if (c.date && c.date !== todayISO()) h += '<div class="banner">This plan was made for ' + niceDate(c.date) + '. Still fine to use. Ask Grok for the next one when it is done.</div>';
+    if (c.date && c.date !== todayISO()) h += '<div class="banner">Carried over from ' + niceDate(c.date) + '. Unfinished steps stay until they are done. Tap Start a new day to clear the finished ones.</div>';
     if (c.intro) h += '<div class="card top3">' + esc(c.intro) + (c.source ? '<div class="source">From: ' + esc(c.source) + '</div>' : '') + '</div>';
     c.sections.forEach(function (s, si) {
       var list = c.steps.filter(function (x) { return x.sectionId === s.id; });
       if (!list.length) return;
       h += '<section class="section"><div class="section-title"><h2>Step ' + (si + 1) + ': ' + esc(s.name) + '</h2><span class="muted small">' + list.filter(function (x) { return x.done; }).length + ' / ' + list.length + '</span></div><ul class="tasks">' + list.map(function (x) { return taskHTML('content', x); }).join('') + '</ul></section>';
     });
-    h += '<details class="adder"><summary>+ Add a step</summary><div class="inner">' + taskForm('content', null) + '</div></details>';
+    h += '<div class="btn-row"><button class="btn" data-act="contentCarry">Start a new day: clear finished, keep the rest</button></div>';
+    if (c.doneLog && c.doneLog.length) h += '<details class="mini" id="contentDone"><summary>Finished before (' + c.doneLog.length + ')</summary><ul>' + c.doneLog.slice(-30).reverse().map(function (x) { return '<li>' + esc(x.title) + ' <span class="small faint">' + esc(niceTime(x.doneAt)) + '</span></li>'; }).join('') + '</ul></details>';
+    h += '<details class="adder"><summary>+ Add a step (goes to the top)</summary><div class="inner">' + taskForm('content', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="contentReset">Untick everything</button></div>';
     return h;
   }
@@ -1396,6 +1593,27 @@
         var li = el.closest('.task'); if (li) { li.classList.toggle('open', isOpen(k)); el.setAttribute('aria-expanded', isOpen(k) ? 'true' : 'false'); }
         break;
       case 'lowEnergy': ui.lowEnergy = !ui.lowEnergy; saveUI(); rerender(); break;
+      case 'top3Only': ui.top3Only = !ui.top3Only; saveUI(); rerender(); break;
+      case 'waitDone': var wd = (D.waiting || []).filter(function (x) { return x.id === id; })[0]; if (wd) { wd.done = !wd.done; wd.doneAt = wd.done ? nowStamp() : null; save(); rerender(); } break;
+      case 'waitDel': D.waiting = (D.waiting || []).filter(function (x) { return x.id !== id; }); save(); rerender(); break;
+      case 'tl':
+        var tu = unitById(id), stg = el.getAttribute('data-stage'); if (!tu) break;
+        tu.timeline = tu.timeline || {}; if (tu.timeline[stg]) delete tu.timeline[stg]; else tu.timeline[stg] = { at: nowStamp(), by: who() };
+        save(); rerender(); break;
+      case 'contentCarry':
+        var keep = [], fin = [];
+        D.content.steps.forEach(function (x) { (x.done ? fin : keep).push(x); });
+        fin.forEach(function (x) { D.content.doneLog.push({ id: x.id, title: x.title, doneAt: x.doneAt || nowStamp() }); });
+        D.content.steps = keep; D.content.date = todayISO(); save(); rerender(); toast(fin.length + ' finished moved to the done list. ' + keep.length + ' carry over.'); break;
+      case 'quickParse':
+        var raw = ($('#quickPaste') || {}).value || ''; var dr = parseOrderText(raw);
+        if (!dr.orderId && !dr.name) { toast('Could not find an order number or a name in that text'); break; }
+        ui.orderDraft = dr; ui.editOrder = null; rerender(); var of = $('#orderForm'); if (of) { of.open = true; of.scrollIntoView({ block: 'start' }); } toast('Filled from the paste. Check it, then Save.'); break;
+      case 'filmTask':
+        var fl = lampById(id); if (!fl) break;
+        var ftitle = 'Film the ' + (fl.short || fl.name) + ' build';
+        if (!D.content.steps.some(function (x) { return x.title === ftitle && !x.done; })) { D.content.steps.unshift({ id: uid('c'), sectionId: (D.content.sections[0] || {}).id || '', title: ftitle, done: false, notes: 'Short clip: the finished piece lit up, a slow turn, then the detail shot.', copy: '', steps: [] }); save(); }
+        toast('Added to Content, at the top'); rerender(); break;
       case 'secToggle':
         ui.sec = ui.sec || {}; var secEl = document.getElementById('sec-' + id); var nowOpen = !(secEl && secEl.classList.contains('is-open'));
         ui.sec[id] = nowOpen; if (!nowOpen) D.today.tasks.forEach(function (x) { if (x.sectionId === id) setOpen('today:' + x.id, false); }); saveUI();
@@ -1531,6 +1749,7 @@
       case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;
+      case 'moneyGoalBy': D.money.goalBy = el.value || null; save(); rerender(); break;
       case 'moneyGoal': var gv = num(el.value); D.money.goal = isNum(gv) && gv > 0 ? gv : null; save(); rerender(); break;
       case 'linkField': var lk = (D.links || []).filter(function (x) { return x.id === id; })[0]; if (lk) { var fv = el.value.trim(); if (el.getAttribute('data-field') === 'url' && fv && !/^https:\/\//i.test(fv)) { toast('Links must start with https://'); el.value = lk.url || ''; break; } lk[el.getAttribute('data-field')] = fv; save(); toast('Saved'); } break;
       case 'onHand': var oh = num(el.value); if (isNum(oh) && oh < 0) { toast('Counts cannot go below zero'); oh = 0; } item(id).onHand = oh; save(); rerender(); break;
@@ -1559,16 +1778,23 @@
         } else {
           t = { id: uid('t'), sectionId: fd.sectionId, title: fd.title, done: false, steps: steps.map(function (s) { return { text: s, done: false }; }), notes: fd.notes, addedBy: who() };
           if (sc === 'content') t.copy = fd.copy;
-          list.push(t);
+          if (sc === 'content') list.unshift(t); else list.push(t);
         }
         ui.editing = null; save(); rerender(); toast('Saved'); break;
       case 'moneySave':
         var amt = num(fd.amount); if (!isNum(amt) || amt < 0) { toast('Type an amount like 24.98'); return; }
-        var e = { date: fd.date || todayISO(), type: fd.type === 'in' ? 'in' : 'out', amount: Math.round(amt * 100) / 100, category: fd.category, vendor: fd.vendor, note: fd.note, lampId: fd.lampId || '', orderRef: fd.orderRef || '' };
+        var e = { date: fd.date || todayISO(), type: fd.type === 'in' ? 'in' : 'out', amount: Math.round(amt * 100) / 100, category: fd.category, vendor: fd.vendor, note: fd.note, lampId: fd.lampId || '', orderRef: fd.orderRef || '', adPlatform: fd.adPlatform || '' };
         if (id) { var ex = D.money.entries.filter(function (x) { return x.id === id; })[0]; if (ex) Object.keys(e).forEach(function (k) { ex[k] = e[k]; }); }
         else { e.id = uid('m'); e.created = nowStamp(); e.by = who(); D.money.entries.push(e); }
         if (e.category && D.money.categories.indexOf(e.category) < 0) D.money.categories.push(e.category);
         ui.editMoney = null; save(); rerender(); toast(id ? 'Entry updated' : 'Logged money ' + e.type); break;
+      case 'adSave':
+        var aamt = num(fd.amount); if (!isNum(aamt) || aamt <= 0) { toast('Type what you spent, like 5.00'); return; }
+        D.money.entries.push({ id: uid('m'), created: nowStamp(), by: who(), date: fd.date || todayISO(), type: 'out', amount: Math.round(aamt * 100) / 100, category: 'Ad spend', vendor: fd.platform, note: '', lampId: '', orderRef: '', adPlatform: fd.platform });
+        if (D.money.categories.indexOf('Ad spend') < 0) D.money.categories.push('Ad spend');
+        save(); rerender(); toast('Logged ' + money(aamt) + ' on ' + fd.platform); break;
+      case 'waitSave':
+        D.waiting.push({ id: uid('w'), what: fd.what, kind: fd.kind, from: fd.from, since: fd.since || todayISO(), expected: fd.expected || '', done: false, by: who() }); save(); rerender(); toast('Added to Waiting on'); break;
       case 'itemSave':
         var it = id ? item(id) : { id: uid('i') };
         it.name = fd.name; it.group = fd.group; it.unit = fd.unit || 'pcs'; it.onHand = num(fd.onHand); it.reorderAt = num(fd.reorderAt); it.vendor = fd.vendor; it.link = fd.link; it.notes = fd.notes;
@@ -1586,6 +1812,7 @@
         D.restock.deals.push({ id: uid('d'), itemId: fd.itemId, itemName: dit ? dit.name : '', price: num(fd.price), pack: fd.pack, source: fd.source, url: fd.url, seen: fd.seen, foundBy: who(), note: fd.note });
         save(); rerender(); toast('Deal added'); break;
       case 'orderSave':
+        ui.orderDraft = null;
         var o = id ? orderById(id) : { id: uid('o') };
         var oid = (fd.orderId || '').trim();
         if (!oid) { toast('Type an Order ID'); return; }
