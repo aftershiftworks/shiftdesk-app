@@ -17,15 +17,15 @@
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
     { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' },
-    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }
+    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }, { id: 'recaps', name: 'Recaps' }, { id: 'vault', name: 'Logins' }
   ];
   // Six sections in the menu. Every feature lives as a tab inside one of them.
   var SECTIONS = [
-    { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['chat', 'Chat with Grok']] },
+    { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['recaps', 'Recaps'], ['chat', 'Chat with Grok']] },
     { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money']] },
     { id: 's-products', name: 'Products', icon: 'lamps', tabs: [['lamps', 'Products'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
     { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content']] },
-    { id: 's-accounts', name: 'Accounts', icon: 'links', tabs: [['links', 'My Accounts']] },
+    { id: 's-accounts', name: 'Accounts', icon: 'links', tabs: [['links', 'My Accounts'], ['vault', 'Logins']] },
     { id: 's-settings', name: 'Settings', icon: 'settings', tabs: [['settings', 'Settings']] }
   ];
   function sectionOf(page) { for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].tabs.some(function (t) { return t[0] === page; })) return SECTIONS[i]; return SECTIONS[0]; }
@@ -130,6 +130,7 @@
     if (!isObj(d.dayLog)) d.dayLog = {};
     if (!Array.isArray(d.waiting)) d.waiting = [];
     if (!Array.isArray(d.recaps)) d.recaps = [];
+    if (d.vault !== undefined && !isObj(d.vault)) d.vault = null;
     if (d.money.goalBy === undefined) d.money.goalBy = null;
     d.lamps.forEach(function (L) { if (!L.type) L.type = 'Lamp'; });
     d.units.forEach(function (u) { if (!u.productId) u.productId = u.lampId; if (!isObj(u.timeline)) u.timeline = {}; });
@@ -559,10 +560,10 @@
     pendingRender = false; formDirty = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting }[r.page] || pageToday;
+    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
-    renderNextUp();
+    renderNextUp(); renderAsk();
     if (r.page === 'chat' && !keepScroll) setTimeout(function () { window.scrollTo(0, document.body.scrollHeight); }, 0);
     if (keepScroll) window.scrollTo(0, y);
   }
@@ -764,6 +765,109 @@
     h += '<details class="adder" id="addTask"><summary>+ Add a task</summary><div class="inner">' + taskForm('today', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="newDay">Start a new day (untick everything)</button></div>';
     return h;
+  }
+
+  /* ---------- Recaps (Grok writes them; the app only shows them) ---------- */
+  var RECAP_KINDS = [['eod', 'End of day'], ['overnight', 'Overnight'], ['weekly', 'Sunday weekly'], ['midweek', 'Midweek']];
+  function pageRecaps(arg) {
+    var kind = arg || 'all', list = (D.recaps || []).slice().sort(function (a, b) { return String(b.when || '').localeCompare(String(a.when || '')); });
+    if (kind !== 'all') list = list.filter(function (r) { return r.kind === kind; });
+    var h = head('Recaps', 'End of day, overnight (about 7:30 AM), Sunday weekly and midweek. Grok writes these in.');
+    h += '<div class="chips">' + [['all', 'All']].concat(RECAP_KINDS).map(function (k) { return '<a class="chip' + (k[0] === kind ? ' on' : '') + '" href="#recaps' + (k[0] === 'all' ? '' : '/' + k[0]) + '">' + esc(k[1]) + '</a>'; }).join('') + '</div>';
+    if (!list.length) return h + '<div class="empty">No recaps yet. They show up here once the recap routine runs.</div>';
+    return h + list.slice(0, 40).map(function (r) { var k = RECAP_KINDS.filter(function (x) { return x[0] === r.kind; })[0]; return '<article class="card recap" id="recap-' + esc(r.id) + '"><div class="card-k">' + esc(k ? k[1] : (r.kind || 'Recap')) + ' · ' + esc(niceTime(r.when)) + '</div><h3>' + esc(r.title || '') + '</h3><div class="detail-notes">' + esc(r.body || '') + '</div></article>'; }).join('');
+  }
+
+  /* ---------- Logins: encrypted on this device with your passphrase ---------- */
+  // AES-GCM 256, key from PBKDF2 SHA-256 (310,000 rounds). Only the locked blob is saved in the shared data.
+  var vaultMem = { key: null, entries: null, timer: null, show: {} };
+  var VAULT_LOCK_MS = 5 * 60 * 1000;
+  function b64(buf) { var b = new Uint8Array(buf), s2 = ''; for (var i = 0; i < b.length; i++) s2 += String.fromCharCode(b[i]); return btoa(s2); }
+  function unb64(t) { var s2 = atob(t), b = new Uint8Array(s2.length); for (var i = 0; i < s2.length; i++) b[i] = s2.charCodeAt(i); return b; }
+  function vaultKey(pass, salt) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']).then(function (base) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    });
+  }
+  function vaultSeal() {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, vaultMem.key, new TextEncoder().encode(JSON.stringify(vaultMem.entries))).then(function (ct) {
+      D.vault = { v: 1, kdf: 'PBKDF2-SHA256-310000', salt: D.vault.salt, iv: b64(iv), ct: b64(ct), updatedAt: nowStamp() }; save();
+    });
+  }
+  function vaultLock() { vaultMem.key = null; vaultMem.entries = null; vaultMem.show = {}; clearTimeout(vaultMem.timer); if (route().page === 'vault') rerender(); }
+  function vaultTouch() { clearTimeout(vaultMem.timer); vaultMem.timer = setTimeout(vaultLock, VAULT_LOCK_MS); }
+  window.__vaultLock = vaultLock;
+  function pageVault() {
+    var h = head('Logins', 'Usernames and passwords for every account. Locked with your passphrase on this device. Grok, the database and anyone else only see scrambled text.', vaultMem.key ? '<button class="btn sm" data-act="vaultLock">Lock now</button>' : '');
+    if (!window.crypto || !crypto.subtle) return h + '<div class="banner">This browser cannot lock logins safely here. Open Shift Desk from its https link.</div>';
+    if (!D.vault) return h + '<div class="card" id="vaultSetup"><h2>Make your passphrase</h2><p class="muted">Pick a long phrase you will not forget, like four random words. It never leaves this device and is never saved. <b>If you forget it, the logins in here are gone for good.</b> Nobody can reset it, not Grok, not Supabase.</p><form data-form="vaultCreate" class="form-grid"><label class="f"><span>Passphrase</span><input class="in" type="password" name="p1" required minlength="10" autocomplete="new-password"></label><label class="f"><span>Type it again</span><input class="in" type="password" name="p2" required minlength="10" autocomplete="new-password"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Lock it with this</button></label></form></div>';
+    if (!vaultMem.key) return h + '<div class="card" id="vaultUnlock"><h2>Locked</h2><form data-form="vaultUnlock" class="form-grid"><label class="f"><span>Passphrase</span><input class="in" type="password" name="p" required autocomplete="current-password"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Unlock</button></label></form><p class="small muted">Locks again after 5 minutes. Forgot it? The entries cannot be opened.</p><button class="btn sm ghost" data-act="vaultExport">Download the locked backup</button></div>';
+    vaultTouch();
+    var list = vaultMem.entries || [];
+    h += '<div class="vault-list" id="vaultList">' + (list.length ? list.map(function (e) {
+      var shown = vaultMem.show[e.id];
+      return '<div class="card vault-item"><div class="vault-top"><b>' + esc(e.site || 'Account') + '</b>' + (e.url ? ' <a class="small" href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer">open</a>' : '') + '</div>' +
+        '<div class="vault-row"><span class="muted small">Username</span><span class="vault-v">' + esc(e.user || '') + '</span><button class="btn sm" data-act="vaultCopy" data-id="' + esc(e.id) + '" data-f="user">Copy</button></div>' +
+        '<div class="vault-row"><span class="muted small">Password</span><span class="vault-v mono">' + (shown ? esc(e.pass || '') : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;') + '</span><button class="btn sm" data-act="vaultShow" data-id="' + esc(e.id) + '">' + (shown ? 'Hide' : 'Show') + '</button><button class="btn sm" data-act="vaultCopy" data-id="' + esc(e.id) + '" data-f="pass">Copy</button></div>' +
+        (e.notes ? '<div class="small muted">' + esc(e.notes) + '</div>' : '') + '<div class="btn-row"><button class="btn sm ghost" data-act="vaultDel" data-id="' + esc(e.id) + '">Delete</button></div></div>';
+    }).join('') : '<div class="empty">Nothing saved yet. Add your first account below.</div>') + '</div>';
+    h += '<details class="adder" id="vaultAdd"><summary>+ Add an account</summary><div class="inner"><form data-form="vaultEntry" class="form-grid"><label class="f"><span>Site or app</span><input class="in" name="site" required placeholder="Etsy, TikTok, a new account"></label><label class="f"><span>Link (optional)</span><input class="in" name="url" inputmode="url" placeholder="https://"></label><label class="f"><span>Username or email</span><input class="in" name="user" autocomplete="off"></label><label class="f"><span>Password</span><input class="in" type="password" name="pass" autocomplete="new-password"></label><label class="f"><span>Notes</span><input class="in" name="notes" placeholder="2 step code goes to Mike phone"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Save locked</button></label></form></div></details>';
+    h += '<div class="btn-row"><button class="btn sm ghost" data-act="vaultExport">Download the locked backup</button></div>';
+    return h;
+  }
+  function vaultSubmit(form, fd) {
+    if (form === 'vaultCreate') {
+      if (fd.p1 !== fd.p2) { toast('The two do not match'); return; }
+      var salt = crypto.getRandomValues(new Uint8Array(16));
+      vaultKey(fd.p1, salt).then(function (k) { vaultMem.key = k; vaultMem.entries = []; D.vault = { v: 1, salt: b64(salt) }; return vaultSeal(); }).then(function () { rerender(); toast('Logins locked with your passphrase'); });
+    } else if (form === 'vaultUnlock') {
+      var v = D.vault;
+      vaultKey(fd.p, unb64(v.salt)).then(function (k) {
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.ct)).then(function (pt) { vaultMem.key = k; vaultMem.entries = JSON.parse(new TextDecoder().decode(pt)); rerender(); });
+      }).catch(function () { toast('That passphrase did not open it'); });
+    } else if (form === 'vaultEntry') {
+      if (!vaultMem.key) return;
+      vaultMem.entries.push({ id: uid('v'), site: fd.site, url: /^https:\/\//i.test(fd.url || '') ? fd.url : '', user: fd.user, pass: fd.pass, notes: fd.notes, added: nowStamp() });
+      vaultSeal().then(function () { rerender(); toast('Saved, locked'); });
+    }
+  }
+
+  /* ---------- Ask Grok: floating on every page ---------- */
+  function askContext() {
+    var r = route(), cur = PAGES.filter(function (x) { return x.id === r.page; })[0], h1 = $('#page h1');
+    return { page: r.page + (r.arg ? '/' + r.arg : ''), title: (h1 && h1.textContent) || (cur ? cur.name : '') };
+  }
+  function renderAsk() {
+    if (!D) return;
+    var b = $('#askBtn');
+    if (!b) {
+      b = document.createElement('button'); b.id = 'askBtn'; b.type = 'button'; b.className = 'ask-btn'; b.setAttribute('data-act', 'askOpen'); b.setAttribute('aria-label', 'Ask Grok'); b.innerHTML = ic('chat') + '<span>Ask Grok</span>'; document.body.appendChild(b);
+      var pnl = document.createElement('div'); pnl.id = 'askPanel'; pnl.className = 'ask-panel'; pnl.hidden = true; document.body.appendChild(pnl);
+    }
+    var pn = $('#askPanel'); if (pn.hidden) return;
+    var ctx = askContext();
+    var thread = D.chat.messages.slice(-6);
+    var canTalk = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    var keep = $('#askText') ? $('#askText').value : '';
+    pn.innerHTML = '<div class="ask-head"><b>Ask Grok</b><span class="small muted">about ' + esc(ctx.title) + '</span><button class="btn sm ghost" data-act="askClose" aria-label="Close">Close</button></div>' +
+      '<div class="ask-thread" id="askThread">' + (thread.length ? thread.map(function (m) { return '<div class="ask-msg ' + (m.author === 'grok' ? 'g' : 'm') + '"><span class="small muted">' + esc(m.author === 'grok' ? 'Grok' : (m.by || 'You')) + ' · ' + esc(niceTime(m.time)) + (m.page ? ' · ' + esc(m.page) : '') + '</span><div>' + esc(m.text) + '</div></div>'; }).join('') : '<div class="small muted">Ask anything about this page. Replies can take a few minutes.</div>') + '</div>' +
+      '<form data-form="askSend" class="ask-form"><textarea class="in" id="askText" name="text" required placeholder="What are you dealing with?">' + esc(keep) + '</textarea><div class="btn-row">' +
+      (canTalk ? '<button class="btn" type="button" data-act="askMic" id="askMic">' + ic('chat') + 'Talk</button>' : '<span class="small muted">To talk, tap the mic on your phone keyboard.</span>') +
+      '<button class="btn primary" type="submit">Send</button></div></form>';
+    var th = $('#askThread'); if (th) th.scrollTop = th.scrollHeight;
+  }
+  var askRec = null;
+  function askMic() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+    if (askRec) { askRec.stop(); return; }
+    askRec = new SR(); askRec.lang = 'en-US'; askRec.interimResults = true; askRec.continuous = true;
+    var ta = $('#askText'), start = ta.value ? ta.value + ' ' : '', btn = $('#askMic');
+    if (btn) btn.classList.add('on');
+    askRec.onresult = function (e) { var t = ''; for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; ta.value = start + t; };
+    askRec.onerror = function () { toast('Mic did not work here. Use the mic on your keyboard.'); };
+    askRec.onend = function () { askRec = null; var b2 = $('#askMic'); if (b2) b2.classList.remove('on'); };
+    askRec.start();
   }
 
   /* ---------- The Pulse: orders and money at a glance ---------- */
@@ -1593,6 +1697,14 @@
         var li = el.closest('.task'); if (li) { li.classList.toggle('open', isOpen(k)); el.setAttribute('aria-expanded', isOpen(k) ? 'true' : 'false'); }
         break;
       case 'lowEnergy': ui.lowEnergy = !ui.lowEnergy; saveUI(); rerender(); break;
+      case 'askOpen': $('#askPanel').hidden = false; renderAsk(); setTimeout(function () { var t2 = $('#askText'); if (t2) t2.focus(); }, 30); break;
+      case 'askClose': $('#askPanel').hidden = true; if (askRec) askRec.stop(); break;
+      case 'askMic': askMic(); break;
+      case 'vaultLock': vaultLock(); break;
+      case 'vaultShow': vaultMem.show[id] = !vaultMem.show[id]; vaultTouch(); rerender(); break;
+      case 'vaultCopy': var ve = (vaultMem.entries || []).filter(function (x) { return x.id === id; })[0]; if (ve && navigator.clipboard) navigator.clipboard.writeText(ve[el.getAttribute('data-f')] || '').then(function () { toast('Copied'); }, function () { toast('Copy did not work here'); }); vaultTouch(); break;
+      case 'vaultDel': if (vaultMem.key && confirm('Delete this login for good?')) { vaultMem.entries = vaultMem.entries.filter(function (x) { return x.id !== id; }); vaultSeal().then(rerender); } break;
+      case 'vaultExport': if (D.vault) download('shift-desk-logins-locked.json', JSON.stringify(D.vault, null, 1), 'application/json'); break;
       case 'top3Only': ui.top3Only = !ui.top3Only; saveUI(); rerender(); break;
       case 'waitDone': var wd = (D.waiting || []).filter(function (x) { return x.id === id; })[0]; if (wd) { wd.done = !wd.done; wd.doneAt = wd.done ? nowStamp() : null; save(); rerender(); } break;
       case 'waitDel': D.waiting = (D.waiting || []).filter(function (x) { return x.id !== id; }); save(); rerender(); break;
@@ -1843,6 +1955,11 @@
         D.units.push({ id: nid, lampId: id, state: 'printed', reservedFor: '', checks: [null, null, null, null, null], note: 'Added by ' + who(), source: '' });
         setOpen('unit:' + nid, true); save(); rerender(); toast(nid + ' added'); break;
       case 'ideaSave': D.ideas.push({ id: uid('idea'), rank: D.ideas.length + 1, name: fd.name, price: fd.price, buyers: fd.buyers, pitch: fd.pitch, status: 'New', source: 'Added by ' + who() }); save(); rerender(); toast('Idea added'); break;
+      case 'vaultCreate': case 'vaultUnlock': case 'vaultEntry': vaultSubmit(a, fd); break;
+      case 'askSend':
+        var actx = askContext();
+        var am = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text, page: actx.page, pageTitle: actx.title };
+        D.chat.messages.push(am); D.chat.toGrok.push(am.id); $('#askText').value = ''; save(); renderAsk(); toast('Sent to Grok'); break;
       case 'chatSend':
         if (!fd.text) return;
         var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text };
