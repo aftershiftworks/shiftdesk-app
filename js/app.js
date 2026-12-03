@@ -17,16 +17,17 @@
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
     { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' },
-    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }, { id: 'recaps', name: 'Recaps' }, { id: 'vault', name: 'Logins' }, { id: 'creators', name: 'Creators' }
+    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }, { id: 'recaps', name: 'Recaps' }, { id: 'vault', name: 'Logins' }, { id: 'creators', name: 'Creators' },
+    { id: 'profit', name: 'Profit per product' }, { id: 'time', name: 'Time check' }, { id: 'printers', name: 'Print queue' }, { id: 'howto', name: 'How we run it' }
   ];
   // Six sections in the menu. Every feature lives as a tab inside one of them.
   var SECTIONS = [
     { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['recaps', 'Recaps'], ['chat', 'Chat with Grok']] },
-    { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money']] },
-    { id: 's-products', name: 'Products', icon: 'parts', tabs: [['lamps', 'Lamps'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
+    { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money'], ['profit', 'Profit per product'], ['time', 'Time check']] },
+    { id: 's-products', name: 'Products', icon: 'parts', tabs: [['lamps', 'Lamps'], ['printers', 'Print queue'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
     { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content'], ['creators', 'Creators']] },
     { id: 's-accounts', name: 'Accounts', icon: 'links', tabs: [['links', 'My Accounts'], ['vault', 'Logins']] },
-    { id: 's-settings', name: 'Settings', icon: 'settings', tabs: [['settings', 'Settings']] }
+    { id: 's-settings', name: 'Settings', icon: 'settings', tabs: [['settings', 'Settings'], ['howto', 'How we run it']] }
   ];
   function sectionOf(page) { for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].tabs.some(function (t) { return t[0] === page; })) return SECTIONS[i]; return SECTIONS[0]; }
   function secHref(sc) { var last = ui.lastTab && ui.lastTab[sc.id]; return '#' + (last && sc.tabs.some(function (t) { return t[0] === last; }) ? last : sc.tabs[0][0]); }
@@ -129,6 +130,13 @@
     if (!Array.isArray(d.links)) d.links = (s.links && s.links.length ? s.links : DEFAULT_LINKS).map(function (x) { return Object.assign({}, x); });
     if (!isObj(d.dayLog)) d.dayLog = {};
     if (!Array.isArray(d.waiting)) d.waiting = [];
+    if (!Array.isArray(d.problems)) d.problems = [];
+    if (!Array.isArray(d.timeLog)) d.timeLog = [];
+    if (!Array.isArray(d.printers) || !d.printers.length) d.printers = [{ id: 'cc2', name: 'Centauri Carbon 2' }, { id: 'u1', name: 'Snapmaker U1' }];
+    if (!Array.isArray(d.printQueue)) d.printQueue = [];
+    if (!Array.isArray(d.howto) || !d.howto.length) d.howto = DEFAULT_HOWTO.map(function (x) { return { id: x.id, job: x.job, when: x.when, steps: x.steps.slice() }; });
+    if (d.content && !Array.isArray(d.content.captions)) d.content.captions = [];
+    if (!d.settings.followDays) d.settings.followDays = 3;
     if (!Array.isArray(d.recaps)) d.recaps = [];
     if (!Array.isArray(d.reminders)) d.reminders = [];
     if (!Array.isArray(d.creators)) d.creators = [];
@@ -563,7 +571,7 @@
     pendingRender = false; formDirty = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators }[r.page] || pageToday;
+    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators, profit: pageProfit, time: pageTime, printers: pagePrinters, howto: pageHowto }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
     renderNextUp(); renderAsk();
@@ -679,10 +687,135 @@
     rows.forEach(function (r) { var d = r.since ? parseISO(r.since) : null; r.days = d && !isNaN(d) ? Math.max(0, Math.floor((new Date() - d) / 86400000)) : null; });
     return rows;
   }
+
+  /* ---------- Extras: post ideas, profit per product, time check, print queue, problems, follow ups, how we run it ---------- */
+  var DEFAULT_HOWTO = [
+    { id: 'h1', job: 'Start the day', when: 'Every day', steps: ['Open Shift Desk, Today tab.', 'Do the Do this now card first. Tap Done, next when it is finished.', 'Check Next up and the low filament alert.'] },
+    { id: 'h2', job: 'New order', when: 'When an order comes in', steps: ['Orders and Money, Orders. Paste the order into Quick add, check it, save.', 'Pick the unit it uses so stock stays right.', 'Log the money in on Money with the product picked.'] },
+    { id: 'h3', job: 'Pack and ship', when: 'Within 3 business days of payment', steps: ['Orders tab, Next order to pack shows the box, weight and Pirate Ship price.', 'Pack it, weigh it, buy the label in Pirate Ship.', 'Move the order to Label made, then Handed to carrier with the carrier and date.', 'Log the label cost on Money.'] },
+    { id: 'h4', job: 'Build and check a unit', when: 'When a print finishes', steps: ['Products, Print queue: tap Done on the print.', 'Assemble it, then run all 5 checks on its product page.', 'Only a unit with all 5 checks counts as ready to sell.'] },
+    { id: 'h5', job: 'Restock', when: 'When something shows low', steps: ['Products, Restock. Low items are already on the list with the last price paid.', 'Check the link and price. Nothing buys on its own.', 'When it arrives, update the count on Parts & Filament.'] },
+    { id: 'h6', job: 'Post content', when: 'Most days', steps: ['Content tab: film and post the top unfinished step.', 'Today, Post idea from today: copy the caption or save it for Social Media Manager.', 'Every link goes to Shopify.'] },
+    { id: 'h7', job: 'Problem with an order', when: 'Broken, late, wrong or a return', steps: ['Orders tab, Returns and problems: log what happened and the order.', 'Write the fix when it is done, then mark it fixed.'] },
+    { id: 'h8', job: 'Follow up after delivery', when: 'A few days after it lands', steps: ['Waiting on shows Follow ups to send.', 'Send the buyer a short thank you yourself, asking for a review or a photo if they like it.', 'Tap I sent it.'] },
+    { id: 'h9', job: 'End of day', when: 'Every day', steps: ['Log hours on Orders and Money, Time check.', 'Log any money in or out.', 'Leave Grok a note in Chat if something is stuck.'] }
+  ];
+  function captionDraft() {
+    var wins = winsList(), td = todayISO();
+    var built = D.units.filter(function (u) { var tl = u.timeline || {}; return ['assembled', 'printed'].some(function (k) { return tl[k] && tl[k].at && dayKey(tl[k].at) === td; }); });
+    var names = {}; built.forEach(function (u) { var L = lampById(u.lampId || u.productId); var n = L ? (L.short || L.name) : u.id; names[n] = (names[n] || 0) + 1; });
+    var parts = Object.keys(names).map(function (n) { return names[n] + ' ' + n; });
+    var big = wins.filter(function (w) { return w.big; });
+    var line1 = parts.length ? 'Finished ' + parts.join(' and ') + ' today.' : big.length ? big[big.length - 1].text + ' today.' : wins.length ? 'Knocked out ' + wins.length + ' things in the shop today.' : '';
+    if (!line1) return '';
+    return line1 + ' I build each one layer by layer on my printers, then assemble and test it in the Dallas area. Link in bio.';
+  }
+  function postIdeaHTML() {
+    var c = captionDraft(), saved = (D.content.captions || []).slice(-5).reverse();
+    var h = '<div class="card" id="postIdea"><div class="card-k">' + ic('out') + 'Post idea from today</div>';
+    h += c ? '<form data-form="captionSave"><label class="f"><span>Caption draft (change anything)</span><textarea class="in" name="text" rows="3">' + esc(c) + '</textarea></label><div class="btn-row"><button class="btn primary" type="submit">Save for Social Media Manager</button><button class="btn" type="button" data-act="captionCopy">Copy</button></div></form>'
+      : '<div class="small muted">Finish a build or a few steps and a caption draft shows up here.</div>';
+    if (saved.length) h += '<details class="mini"><summary>Saved captions (' + D.content.captions.length + ')</summary><ul class="small">' + saved.map(function (x) { return '<li>' + esc(x.text) + ' <span class="muted">' + esc(x.date) + ', ' + esc(x.status) + '</span></li>'; }).join('') + '</ul></details>';
+    return h + '</div>';
+  }
+  function chanFee(ch, total) { return ch ? total * (num(ch.pct) || 0) + (num(ch.fixed) || 0) : 0; }
+  function pageProfit() {
+    var c = D.money.calc, h = head('Profit per product', 'What one sale leaves after parts and filament, box, Pirate Ship, fees and ad spend. EST unless it comes from your log.');
+    var dest = (c.destinations || []).filter(function (x) { return x.id === c.defaultDest; })[0] || (c.destinations || [])[0];
+    var car = c.defaultCarrier || 'old', carObj = (c.carriers || []).filter(function (x) { return x.id === car; })[0];
+    var sup = (c.supplyOptions || []).filter(function (x) { return x.boxes === (carObj ? carObj.boxes : 'old'); })[0] || (c.supplyOptions || [])[0];
+    var post = dest && dest.cost ? num(dest.cost[car]) : null, supC = sup ? num(sup.cost) : null;
+    var ads = D.money.entries.filter(function (e) { return e.type === 'out' && e.adPlatform; }).reduce(function (a, e) { return a + num(e.amount); }, 0);
+    var sales = D.money.entries.filter(function (e) { return e.type === 'in' && /sale/i.test(e.category || ''); }).length;
+    var adPer = sales ? ads / sales : 0;
+    h += '<div class="banner info">Postage uses ' + esc(dest ? dest.name : 'Unknown') + ' with ' + esc(carObj ? carObj.name : car) + '. Box and supplies: ' + esc(sup ? sup.name : 'Unknown') + '. Ad spend per sale: ' + (sales ? money(adPer) + ' (' + money(ads) + ' over ' + sales + ' sales)' : 'no sales yet, ' + money(ads) + ' spent so far') + '. Change these on Money, Profit per unit.</div>';
+    var rows = [];
+    (c.lamps || []).forEach(function (L) {
+      ['etsy', 'shopify'].forEach(function (chId) {
+        var price = L.prices ? L.prices[chId] : null; if (!isNum(price)) return;
+        var ch = (c.channels || []).filter(function (x) { return x.id === chId; })[0];
+        var sc = c.shipCharged ? c.shipCharged[chId] : null, scEst = false;
+        if (!isNum(sc)) { sc = c.shipCharged && isNum(c.shipCharged.etsy) ? c.shipCharged.etsy : 0; scEst = true; }
+        var total = price + sc, fee = chanFee(ch, total), parts = num(L.parts) || 0;
+        var left = total - parts - (post || 0) - (supC || 0) - fee - adPer;
+        rows.push({ L: L, ch: ch ? ch.name : chId, price: price, sc: sc, scEst: scEst, parts: parts, partsEst: L.partsEst, post: post, sup: supC, fee: fee, ad: adPer, left: left });
+      });
+    });
+    rows.sort(function (a, b) { return b.left - a.left; });
+    h += rows.length ? '<div class="table-wrap"><table id="profitTable"><thead><tr><th>Product</th><th>Where</th><th class="num">Price + shipping</th><th class="num">Parts and filament</th><th class="num">Pirate Ship</th><th class="num">Box and supplies</th><th class="num">Fees</th><th class="num">Ads per sale</th><th class="num">Left per sale</th></tr></thead><tbody>' + rows.map(function (r) {
+      return '<tr><td><b>' + esc(r.L.name) + '</b></td><td>' + esc(r.ch) + '</td><td class="num">' + money(r.price) + ' + ' + money(r.sc) + (r.scEst ? ' <span class="tag est">EST</span>' : '') + '</td><td class="num">' + money(r.parts) + (r.partsEst ? ' <span class="tag est">EST</span>' : '') + '</td><td class="num">' + (isNum(r.post) ? money(r.post) : UNKNOWN) + '</td><td class="num">' + (isNum(r.sup) ? money(r.sup) : UNKNOWN) + '</td><td class="num">' + money(r.fee) + '</td><td class="num">' + money(r.ad) + '</td><td class="num"><b class="' + (r.left >= 0 ? 'pos' : 'neg') + '">' + money(r.left) + '</b></td></tr>'; }).join('') + '</tbody></table></div><p class="small muted">Shipping marked EST is not confirmed for that store, so it uses the Etsy charge. Etsy Offsite Ads would take another 15% of the order. Sorted by what is left, so the top row is the best one to print next.</p>'
+      : '<div class="empty">No products with prices yet. Add them on Money, Profit per unit.</div>';
+    h += realProfitHTML();
+    return h;
+  }
+  function weekKey(d) { var w = weekStart(d); return w.getFullYear() + '-' + pad(w.getMonth() + 1) + '-' + pad(w.getDate()); }
+  function pageTime() {
+    var h = head('Time check', 'Hours you put in against money made, week by week.');
+    h += '<form data-form="timeSave" class="form-grid card" id="timeForm"><label class="f"><span>Day</span><input class="in" type="date" name="date" value="' + todayISO() + '"></label><label class="f"><span>Hours</span><input class="in" name="hours" inputmode="decimal" required placeholder="1.5"></label><label class="f"><span>On what</span><select class="in" name="what"><option>Printing and building</option><option>Packing and shipping</option><option>Content</option><option>Listings and store</option><option>Other</option></select></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Log hours</button></label></form>';
+    var wk = {};
+    D.timeLog.forEach(function (t) { var k = weekKey(parseISO(t.date)); wk[k] = wk[k] || { hours: 0, inn: 0, out: 0, by: {} }; wk[k].hours += num(t.hours) || 0; wk[k].by[t.what] = (wk[k].by[t.what] || 0) + (num(t.hours) || 0); });
+    D.money.entries.forEach(function (e) { var k = weekKey(parseISO(e.date)); if (!wk[k]) return; var a = num(e.amount) || 0; if (e.type === 'in') wk[k].inn += a; else wk[k].out += a; });
+    var keys = Object.keys(wk).sort().reverse();
+    h += keys.length ? '<div class="table-wrap"><table id="timeTable"><thead><tr><th>Week of</th><th class="num">Hours</th><th class="num">Money in</th><th class="num">In minus out</th><th class="num">Per hour</th><th>Where the time went</th></tr></thead><tbody>' + keys.map(function (k) { var w = wk[k], net = w.inn - w.out;
+      return '<tr><td class="nowrap">' + esc(niceDay(k)) + '</td><td class="num">' + w.hours.toFixed(1) + '</td><td class="num">' + money(w.inn) + '</td><td class="num">' + money(net) + '</td><td class="num"><b>' + (w.hours ? money(net / w.hours) : '') + '</b></td><td class="small">' + Object.keys(w.by).map(function (b) { return esc(b) + ' ' + w.by[b].toFixed(1) + 'h'; }).join(', ') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No hours logged yet. Log them at the end of the day and this shows what your time is paying.</div>';
+    return h;
+  }
+  function pqLeft(q) { if (!q.startedAt || !isNum(num(q.hours))) return null; return new Date(q.startedAt).getTime() + num(q.hours) * 3600000 - Date.now(); }
+  function hrsTxt(ms) { if (ms <= 0) return 'should be done'; var m = Math.round(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + 'm left'; }
+  function pagePrinters() {
+    var h = head('Print queue', 'What is on each printer, what is next, and when it is free.');
+    h += '<div class="grid2" id="printerCards">' + D.printers.map(function (pr) {
+      var on = D.printQueue.filter(function (q) { return q.printerId === pr.id && q.status === 'on'; })[0];
+      var next = D.printQueue.filter(function (q) { return q.printerId === pr.id && q.status === 'next'; });
+      var left = on ? pqLeft(on) : null, queued = next.reduce(function (a, q) { return a + (num(q.hours) || 0); }, 0);
+      var x = '<div class="card printer" id="pr-' + esc(pr.id) + '"><div class="card-k">' + ic('parts') + esc(pr.name) + '</div>';
+      x += on ? '<div class="pr-on"><b>' + esc(on.what) + '</b><div class="small muted">' + (left === null ? 'Time unknown' : hrsTxt(left)) + '</div><div class="btn-row"><button class="btn primary" data-act="pqDone" data-id="' + esc(on.id) + '">' + ic('check') + 'Done</button></div></div>' : '<div class="pr-on muted">Free now</div>';
+      x += '<div class="small muted" style="margin-top:8px">Free in: ' + (on ? (left === null ? UNKNOWN : hrsTxt(Math.max(0, left))) : 'now') + (queued ? ', then ' + queued.toFixed(1) + 'h queued' : '') + '</div>';
+      x += next.length ? '<ol class="pq-next">' + next.map(function (q, i) { return '<li>' + esc(q.what) + ' <span class="small muted">' + (isNum(num(q.hours)) ? num(q.hours) + 'h' : '') + '</span> ' + (i === 0 && !on ? '<button class="btn sm" data-act="pqStart" data-id="' + esc(q.id) + '">Start</button>' : '') + ' <button class="btn sm ghost" data-act="pqDel" data-id="' + esc(q.id) + '">Remove</button></li>'; }).join('') + '</ol>' : '<div class="small muted">Nothing queued.</div>';
+      return x + '</div>'; }).join('') + '</div>';
+    h += '<form data-form="pqSave" class="form-grid card" id="pqForm"><label class="f"><span>What to print</span><input class="in" name="what" required placeholder="Cactus body, 2 keychain plates"></label><label class="f"><span>Printer</span><select class="in" name="printerId">' + D.printers.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label><label class="f"><span>Hours (slicer)</span><input class="in" name="hours" inputmode="decimal" placeholder="6.5"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Add to queue</button></label></form>';
+    var done = D.printQueue.filter(function (q) { return q.status === 'done'; }).slice(-10).reverse();
+    if (done.length) h += '<details class="mini"><summary>Finished prints</summary><ul class="small">' + done.map(function (q) { var pr = D.printers.filter(function (p) { return p.id === q.printerId; })[0]; return '<li>' + esc(q.what) + ' <span class="muted">' + esc(pr ? pr.name : '') + ', ' + esc((q.doneAt || '').slice(0, 10)) + '</span></li>'; }).join('') + '</ul></details>';
+    return h;
+  }
+  var PROBLEM_KINDS = ['Broken in shipping', 'Late', 'Wrong item', 'Return', 'Did not work', 'Other'];
+  function problemsHTML() {
+    var open = D.problems.filter(function (x) { return !x.fixed; }), all = D.problems;
+    var h = '<section class="section" id="problems"><div class="section-title"><h2>Returns and problems</h2><span class="muted small">' + open.length + ' open</span></div>';
+    var counts = {}; all.forEach(function (x) { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+    if (all.length) h += '<div class="chips small">' + Object.keys(counts).map(function (k) { return '<span class="tag">' + esc(k) + ': ' + counts[k] + '</span>'; }).join(' ') + '</div>';
+    h += all.length ? '<div class="prob-list">' + all.slice().reverse().map(function (x) {
+      return '<div class="card prob' + (x.fixed ? ' fixed' : '') + '" id="pb-' + esc(x.id) + '"><div><b>' + esc(x.kind) + '</b> · ' + esc(x.orderRef || 'No order') + ' <span class="small muted">' + esc(x.date) + '</span></div><div>' + esc(x.what) + '</div>' +
+        '<form data-form="probFix" data-id="' + esc(x.id) + '" class="form-grid"><label class="f"><span>The fix</span><input class="in" name="fix" value="' + esc(x.fix || '') + '" placeholder="Sent a new shade, refunded shipping"></label><label class="f"><span>&nbsp;</span><button class="btn" type="submit">' + (x.fixed ? 'Update' : 'Save fix and close') + '</button></label></form></div>'; }).join('') + '</div>' : '<div class="empty">No problems logged. When an order arrives broken, late or comes back, log it here with the fix so patterns show up.</div>';
+    h += '<details class="adder" id="addProblem"><summary>+ Log a problem</summary><div class="inner"><form data-form="probSave" class="form-grid"><label class="f"><span>Order</span><select class="in" name="orderRef"><option value="">No order</option>' + D.orders.map(function (o) { return '<option>' + esc(o.orderId || o.id) + '</option>'; }).join('') + '</select></label><label class="f"><span>Kind</span><select class="in" name="kind">' + PROBLEM_KINDS.map(function (k) { return '<option>' + k + '</option>'; }).join('') + '</select></label><label class="f"><span>What happened</span><input class="in" name="what" required></label><label class="f"><span>Day</span><input class="in" type="date" name="date" value="' + todayISO() + '"></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Log it</button></label></form></div></details>';
+    return h + '</section>';
+  }
+  function followUps() {
+    var n = num(D.settings.followDays) || 3, now = Date.now();
+    return D.orders.filter(function (o) { return o.status === 'shipped' && !o.followUpDone && (o.deliveredAt || o.shippedAt); }).map(function (o) {
+      var base = o.deliveredAt ? new Date(o.deliveredAt) : new Date(new Date(o.shippedAt).getTime() + 5 * 86400000);
+      var due = new Date(base.getTime() + n * 86400000); return { o: o, due: due, ready: due.getTime() <= now, est: !o.deliveredAt };
+    }).sort(function (a, b) { return a.due - b.due; });
+  }
+  function followUpsHTML() {
+    var f = followUps(), h = '<section class="section" id="followUps"><div class="section-title"><h2>Follow ups to send</h2><span class="muted small">' + f.filter(function (x) { return x.ready; }).length + ' ready</span></div>';
+    if (!f.length) return h + '<div class="empty">Nothing yet. ' + (num(D.settings.followDays) || 3) + ' days after an order is delivered, a reminder shows here to send the buyer a thank you and ask for a review or photo. You send it yourself.</div></section>';
+    return h + f.map(function (x) { return '<div class="card wait-row"><div><b>' + esc(x.o.orderId || 'Order') + '</b> ' + esc(x.o.items || '') + '<div class="small muted">' + (x.ready ? 'Ready to send' : 'Send on ' + x.due.toLocaleDateString([], { month: 'short', day: 'numeric' })) + (x.est ? ' (delivery date not logged, guessed 5 days after it shipped)' : '') + '</div><div class="small">Idea: "Hope the ' + esc(x.o.items || 'order') + ' landed in one piece. If you like it, a review or a photo of it in your space would mean a lot."</div></div><button class="btn sm" data-act="followDone" data-id="' + esc(x.o.id) + '">I sent it</button></div>'; }).join('') + '</section>';
+  }
+  function pageHowto() {
+    var h = head('How we run it', 'Every daily job, step by step. Anyone can pick one up without asking.');
+    h += '<div class="howto" id="howtoList">' + D.howto.map(function (j) {
+      return '<details class="card howto-job" id="ht-' + esc(j.id) + '"><summary><b>' + esc(j.job) + '</b> <span class="small muted">' + esc(j.when || '') + '</span></summary><ol>' + j.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
+        '<form data-form="howtoEdit" data-id="' + esc(j.id) + '"><label class="f"><span>Change the steps (one per line)</span><textarea class="in" name="steps" rows="4">' + esc(j.steps.join('\n')) + '</textarea></label><div class="btn-row"><button class="btn sm" type="submit">Save</button></div></form></details>'; }).join('') + '</div>';
+    h += '<details class="adder"><summary>+ Add a job</summary><div class="inner"><form data-form="howtoAdd" class="form-grid"><label class="f"><span>Job</span><input class="in" name="job" required></label><label class="f"><span>When</span><input class="in" name="when" placeholder="Every day"></label><label class="f" style="grid-column:1/-1"><span>Steps (one per line)</span><textarea class="in" name="steps" rows="4" required></textarea></label><label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Add</button></label></form></div></details>';
+    return h;
+  }
   function pageWaiting() {
     var rows = waitingRows(), open = rows.filter(function (r) { return !r.done; }), closed = rows.filter(function (r) { return r.done; });
     var h = head('Waiting on', 'Orders to ship, supplies on the way, anything you are expecting. Days waiting count from the date you put in.');
     h += open.length ? '<div class="wait-list" id="waitList">' + open.sort(function (a, b) { return (b.days || 0) - (a.days || 0); }).map(waitRow).join('') + '</div>' : '<div class="empty">Nothing you are waiting on. Add one below when you order something.</div>';
+    h += followUpsHTML();
     h += '<details class="adder" id="addWait"><summary>+ Add something you are waiting on</summary><div class="inner"><form data-form="waitSave" class="form-grid">' +
       '<label class="f"><span>What</span><input class="in" name="what" required placeholder="Keyring blanks, 200 pack"></label>' +
       '<label class="f"><span>Kind</span><select class="in" name="kind"><option>Supply</option><option>Order</option><option>Payout</option><option>Other</option></select></label>' +
@@ -781,7 +914,7 @@
         (n.step ? '<button class="btn primary" data-act="todayStep" data-id="' + esc(n.task.id) + '" data-i="' + n.i + '" data-force="1">Done, next</button>' : '<button class="btn primary" data-act="todayDone" data-id="' + esc(n.task.id) + '" data-force="1">Done, next</button>') +
         '<button class="btn" data-act="lowEnergy">Show the full list</button></div></div>';
     }
-    h += heroHTML() + winsHTML();
+    h += heroHTML() + winsHTML() + postIdeaHTML();
     var top = t.top3.map(function (id) { return findTask('today', id); }).filter(Boolean);
     h += '<div class="today-grid"><div class="card top3" id="top3"><div class="card-k">The 3 that matter most</div><ol class="top3-list">' + (top.length ? top.map(function (x, i) {
       return '<li class="' + (x.done ? 'is-done' : '') + '"><span class="num-badge">' + (x.done ? ic('check') : (i + 1)) + '</span><a href="#today" data-act="jump" data-id="' + esc(x.id) + '">' + esc(x.title) + '</a>' + (x.done ? ' <span class="tag ok">DONE</span>' : '') + '</li>';
@@ -1134,6 +1267,8 @@
     if (negs.length) h += '<br><b>Below zero now:</b> ' + negs.map(function (it) { return esc(it.name + ' ' + fmtQty(it.onHand)); }).join(', ') + '. Recount these.';
     if (b.skipped.length) h += '<br>Not taken off because nobody has counted it yet: ' + b.skipped.map(function (id) { var it = item(id); return esc(it ? it.name : id); }).join(', ') + '. Type the count in Parts & Filament.';
     var low = lowItems();
+    var gk = {}; low.forEach(function (it) { gk[it.group || 'other'] = (gk[it.group || 'other'] || 0) + 1; });
+    if (low.length) h += '<div class="chips small" id="lowKinds">' + Object.keys(gk).map(function (k) { return '<span class="tag low">' + esc(k) + ' low: ' + gk[k] + '</span>'; }).join(' ') + '</div>';
     if (low.length) h += '<br><b>Needs reorder:</b> ' + low.map(function (it) { return esc(it.name); }).join(', ') + ' · <a href="#restock">Open Restock</a>';
     return h + '</div>';
   }
@@ -1662,6 +1797,7 @@
     if (!ed && ui.orderDraft) ed = ui.orderDraft;
     h += '<details class="adder" id="quickAdd"><summary>+ Quick add from a pasted order</summary><div class="inner"><label class="f"><span>Paste the order email or the ship to lines</span><textarea class="in" id="quickPaste" placeholder="Order #1234&#10;Jane Buyer&#10;12 Main St&#10;Austin, TX 78701&#10;Cactus lamp"></textarea></label><button class="btn primary" data-act="quickParse">Fill the order form</button> <span class="small muted">Nothing saves until you check it and tap Save.</span></div></details>';
     h += '<details class="adder" ' + (ed ? 'open' : '') + ' id="orderForm"><summary>' + (ed ? 'Order ' + esc(ed.orderId || '') : '+ Add an order') + '</summary><div class="inner">' + orderForm(ed) + '</div></details>';
+    h += problemsHTML() + followUpsHTML();
     h += packingHelp();
     return h;
   }
@@ -1757,6 +1893,7 @@
     var c = D.content, total = c.steps.length, done = c.steps.filter(function (s) { return s.done; }).length;
     var h = head('Content Today', esc(c.title || '') + ' · ' + done + ' of ' + total + ' done');
     if (c.date && c.date !== todayISO()) h += '<div class="banner">Carried over from ' + niceDate(c.date) + '. Unfinished steps stay until they are done. Tap Start a new day to clear the finished ones.</div>';
+    h += postIdeaHTML();
     if (c.intro) h += '<div class="card top3">' + esc(c.intro) + (c.source ? '<div class="source">From: ' + esc(c.source) + '</div>' : '') + '</div>';
     c.sections.forEach(function (s, si) {
       var list = c.steps.filter(function (x) { return x.sectionId === s.id; });
@@ -1912,6 +2049,11 @@
         var ftitle = 'Film the ' + (fl.short || fl.name) + ' build';
         if (!D.content.steps.some(function (x) { return x.title === ftitle && !x.done; })) { D.content.steps.unshift({ id: uid('c'), sectionId: (D.content.sections[0] || {}).id || '', title: ftitle, done: false, notes: 'Short clip: the finished piece lit up, a slow turn, then the detail shot.', copy: '', steps: [] }); save(); }
         toast('Added to Content, at the top'); rerender(); break;
+      case 'captionCopy': var cta = document.querySelector('#postIdea textarea'); if (cta) { copyText(cta.value); toast('Copied'); } break;
+      case 'pqDone': var pq = D.printQueue.filter(function (x) { return x.id === id; })[0]; if (pq) { pq.status = 'done'; pq.doneAt = nowStamp(); var nx = D.printQueue.filter(function (x) { return x.printerId === pq.printerId && x.status === 'next'; })[0]; save(); rerender(); toast(nx ? 'Done. Next up: ' + nx.what : 'Done. Printer is free'); } break;
+      case 'pqStart': var ps = D.printQueue.filter(function (x) { return x.id === id; })[0]; if (ps) { ps.status = 'on'; ps.startedAt = nowStamp(); save(); rerender(); } break;
+      case 'pqDel': D.printQueue = D.printQueue.filter(function (x) { return x.id !== id; }); save(); rerender(); break;
+      case 'followDone': var fo = D.orders.filter(function (x) { return x.id === id; })[0]; if (fo) { fo.followUpDone = nowStamp(); save(); rerender(); toast('Marked as sent'); } break;
       case 'secToggle':
         ui.sec = ui.sec || {}; var secEl = document.getElementById('sec-' + id); var nowOpen = !(secEl && secEl.classList.contains('is-open'));
         ui.sec[id] = nowOpen; if (!nowOpen) D.today.tasks.forEach(function (x) { if (x.sectionId === id) setOpen('today:' + x.id, false); }); saveUI();
@@ -2091,6 +2233,13 @@
         else { e.id = uid('m'); e.created = nowStamp(); e.by = who(); D.money.entries.push(e); }
         if (e.category && D.money.categories.indexOf(e.category) < 0) D.money.categories.push(e.category);
         ui.editMoney = null; save(); rerender(); toast(id ? 'Entry updated' : 'Logged money ' + e.type); break;
+      case 'captionSave': var ctext = (fd.text || '').trim(); if (!ctext) return; D.content.captions.push({ id: uid('cap'), date: todayISO(), text: ctext, status: 'draft', by: who(), for: 'Social Media Manager' }); save(); rerender(); toast('Saved for Social Media Manager'); break;
+      case 'timeSave': var th = num(fd.hours); if (!isNum(th) || th <= 0 || th > 24) { toast('Hours like 1.5'); return; } D.timeLog.push({ id: uid('t'), date: fd.date || todayISO(), hours: th, what: fd.what, by: who() }); save(); rerender(); toast('Logged ' + th + 'h'); break;
+      case 'pqSave': var busy = D.printQueue.some(function (x) { return x.printerId === fd.printerId && x.status === 'on'; }); var hh = num(fd.hours); D.printQueue.push({ id: uid('pq'), printerId: fd.printerId, what: fd.what, hours: isNum(hh) ? hh : null, status: busy ? 'next' : 'next', added: nowStamp() }); save(); rerender(); toast('Added to the queue'); break;
+      case 'probSave': D.problems.push({ id: uid('pb'), date: fd.date || todayISO(), orderRef: fd.orderRef, kind: fd.kind, what: fd.what, fix: '', fixed: false, by: who() }); save(); rerender(); toast('Logged'); break;
+      case 'probFix': var pbx = D.problems.filter(function (x) { return x.id === id; })[0]; if (pbx) { pbx.fix = fd.fix; pbx.fixed = !!(fd.fix || '').trim(); pbx.fixedAt = pbx.fixed ? nowStamp() : null; save(); rerender(); toast(pbx.fixed ? 'Fixed and closed' : 'Saved'); } break;
+      case 'howtoEdit': var hj = D.howto.filter(function (x) { return x.id === id; })[0]; if (hj) { hj.steps = (fd.steps || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean); save(); rerender(); toast('Saved'); } break;
+      case 'howtoAdd': D.howto.push({ id: uid('h'), job: fd.job, when: fd.when, steps: (fd.steps || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean) }); save(); rerender(); toast('Added'); break;
       case 'planEdit':
         var PS = planOf(); if (!PS || !PS.scen[id]) break; var bad = false;
         ['v1', 'v8', 'conv', 'aov', 'ppo', 'cap'].forEach(function (f) { var v = num(fd[f]); if (!isNum(v) || v < 0) bad = true; else PS.scen[id][f] = v; });
