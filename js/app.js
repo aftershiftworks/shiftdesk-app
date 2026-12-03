@@ -1164,6 +1164,50 @@
   }
 
   /* ---------- 2 Lamps ---------- */
+
+  function buildRefHTML(L) {
+    var R = L.buildRef;
+    if (!R) return '';
+    function acc(title, body) {
+      if (!body) return '';
+      return '<details class="mini"><summary>' + esc(title) + '</summary><div class="inner" style="padding-top:8px">' + body + '</div></details>';
+    }
+    var h = '<section class="section" id="buildRef-' + esc(L.id) + '"><div class="section-title"><h2>Lamp build reference</h2></div>';
+    h += '<div class="banner">' + esc(R.source || 'From ChatGPT, unconfirmed until Mike or a record backs it') + '. Existing facts above were not changed.</div>';
+    if (R.heading) h += '<p class="small muted">' + esc(R.heading) + '</p>';
+    if (R.note) h += '<p>' + esc(R.note) + '</p>';
+    if (R.conflicts && R.conflicts.length) {
+      h += '<div class="banner" id="buildRefConflicts"><b>Conflicts with our records.</b> We kept the existing data.</div><ul>';
+      R.conflicts.forEach(function (c) {
+        h += '<li><b>' + esc(c.field) + '</b> — kept ' + esc(c.kept || 'our record') + '.<div class="small">Ours: ' + esc(c.existing || '') + '</div><div class="small muted">ChatGPT: ' + esc(c.chatgpt || '') + '</div></li>';
+      });
+      h += '</ul>';
+    }
+    if (R.kept && R.kept.length) {
+      h += acc('What we kept from our records', '<ul>' + R.kept.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>');
+    }
+    if (R.parts && R.parts.length) {
+      var body = R.parts.map(function (p) {
+        return '<div class="card" style="padding:10px 12px;margin-bottom:8px"><b>' + esc(p.name || '') + '</b> <span class="muted">× ' + esc(p.qty || '') + '</span>' +
+          '<div class="small">' + esc([p.material, p.color].filter(Boolean).join(' · ')) + '</div>' +
+          (p.printer ? '<div class="small muted">Printer: ' + esc(p.printer) + '</div>' : '') +
+          (p.notes ? '<div class="small">' + esc(p.notes) + '</div>' : '') + '</div>';
+      }).join('');
+      h += acc('Part list (' + R.parts.length + ')', body);
+    }
+    h += acc('Hardware', R.hardware ? '<p>' + esc(R.hardware) + '</p>' : '');
+    h += acc('Wiring and electronics', R.wiring ? '<p>' + esc(R.wiring) + '</p>' : '');
+    h += acc('Print settings', R.printSettings ? '<p>' + esc(R.printSettings) + '</p>' : '');
+    if (R.assembly && R.assembly.length) h += acc('Assembly, step by step', '<ol>' + R.assembly.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>');
+    if (R.checks && R.checks.length) h += acc('Five checks', '<ol>' + R.checks.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>');
+    h += acc('Measurements', R.measurements ? '<p>' + esc(R.measurements) + '</p>' : '');
+    h += acc('Known issues', R.issues ? '<p>' + esc(R.issues) + '</p>' : '');
+    if (R.unknowns && R.unknowns.length) {
+      h += acc('Gaps to fill (' + R.unknowns.length + ' UNKNOWN)', '<p class="small muted">Each of these is a gap ChatGPT could not fill. Tick the matching item under Still needs you when you confirm it.</p><ul>' + R.unknowns.map(function (u) { return '<li class="muted">' + esc(u) + '</li>'; }).join('') + '</ul>');
+    }
+    h += '<p class="small muted">Unconfirmed ChatGPT reference, loaded ' + esc((R.loadedAt || '').slice(0, 16)) + ' CT.</p></section>';
+    return h;
+  }
   function pageLamps(arg) {
     var i = Math.max(0, Math.min(D.lamps.length - 1, parseInt(arg || '0', 10) || 0));
     var L = D.lamps[i];
@@ -1186,6 +1230,7 @@
       buildButtons(L, builds) +
       (ui.lastBuild && ui.lastBuild.lampId === L.id ? buildResultHTML(ui.lastBuild) + filmReminderHTML(L.id) : '') + '</div>';
     if (L.facts && L.facts.length) h += '<section class="section"><div class="section-title"><h2>Facts</h2></div><dl class="facts">' + L.facts.map(function (f) { return '<dt>' + esc(f.label) + '</dt><dd>' + unk(f.value) + estTag(f.est) + (f.source ? '<div class="source">' + esc(f.source) + '</div>' : '') + '</dd>'; }).join('') + '</dl></section>';
+    h += buildRefHTML(L);
     h += '<section class="section"><div class="section-title"><h2>Parts used per lamp</h2><a class="small" href="#parts">Change amounts</a></div>';
     if (L.usage && L.usage.length) {
       h += '<div class="table-wrap"><table><thead><tr><th>Part</th><th class="num">Per lamp</th><th class="num">On hand</th></tr></thead><tbody>' + L.usage.map(function (u) {
