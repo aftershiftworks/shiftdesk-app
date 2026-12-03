@@ -17,14 +17,14 @@
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
     { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' },
-    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }, { id: 'recaps', name: 'Recaps' }, { id: 'vault', name: 'Logins' }
+    { id: 'pulse', name: 'The Pulse' }, { id: 'waiting', name: 'Waiting on' }, { id: 'recaps', name: 'Recaps' }, { id: 'vault', name: 'Logins' }, { id: 'creators', name: 'Creators' }
   ];
   // Six sections in the menu. Every feature lives as a tab inside one of them.
   var SECTIONS = [
     { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['recaps', 'Recaps'], ['chat', 'Chat with Grok']] },
     { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money']] },
-    { id: 's-products', name: 'Products', icon: 'lamps', tabs: [['lamps', 'Products'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
-    { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content']] },
+    { id: 's-products', name: 'Products', icon: 'parts', tabs: [['lamps', 'Lamps'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
+    { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content'], ['creators', 'Creators']] },
     { id: 's-accounts', name: 'Accounts', icon: 'links', tabs: [['links', 'My Accounts'], ['vault', 'Logins']] },
     { id: 's-settings', name: 'Settings', icon: 'settings', tabs: [['settings', 'Settings']] }
   ];
@@ -130,6 +130,8 @@
     if (!isObj(d.dayLog)) d.dayLog = {};
     if (!Array.isArray(d.waiting)) d.waiting = [];
     if (!Array.isArray(d.recaps)) d.recaps = [];
+    if (!Array.isArray(d.reminders)) d.reminders = [];
+    if (!Array.isArray(d.creators)) d.creators = [];
     if (d.vault !== undefined && !isObj(d.vault)) d.vault = null;
     if (d.money.goalBy === undefined) d.money.goalBy = null;
     d.lamps.forEach(function (L) { if (!L.type) L.type = 'Lamp'; });
@@ -493,6 +495,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     chev: '<path d="M9 6l6 6-6 6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
     out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.9 2.5-5 .3 1.6 1 2.6 2 3 0-3 0-5.5.5-8z"/>'
@@ -560,7 +563,7 @@
     pendingRender = false; formDirty = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault }[r.page] || pageToday;
+    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
     renderNextUp(); renderAsk();
@@ -638,7 +641,7 @@
       '<div class="stat"><div class="k">Checked count</div><div class="v" id="batchCount">' + ok.length + '</div><div class="small muted">' + (ok.map(function (u) { return esc(u.id); }).join(', ') || 'none yet') + '</div></div>' +
       '<div class="stat"><div class="k">Final count due</div><div class="v sm">' + niceDT(b.countDue) + '</div><div class="small ' + (cnt ? 'muted' : 'warn-t') + '">' + untilText(b.countDue) + '</div></div>' +
       '<div class="stat"><div class="k">Drop</div><div class="v sm">' + niceDT(b.drop) + '</div><div class="small muted">' + untilText(b.drop) + '</div></div></div>' +
-      '<p class="small muted" style="margin:12px 0 0">' + esc(b.rule || '') + ' Pass checks on each unit on its lamp page.</p>' + (b.note ? '<p class="small warn-t" id="batchNote" style="margin:6px 0 0">' + esc(b.note) + '</p>' : '') +
+      '<p class="small muted" style="margin:12px 0 0">' + esc(b.rule || '') + ' Pass checks on each unit on its product page.</p>' + (b.note ? '<p class="small warn-t" id="batchNote" style="margin:6px 0 0">' + esc(b.note) + '</p>' : '') +
       (b.queue && b.queue.length ? '<details class="mini"><summary>Rest of the queue</summary><ul>' + b.queue.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ul>' + (b.source ? '<div class="source">' + esc(b.source) + '</div>' : '') + '</details>' : '') + '</div>';
   }
   // Progress counts steps (a task with no steps counts as one). Milestone lines are in Mike's voice.
@@ -688,7 +691,45 @@
       '<label class="f"><span>Expected (optional)</span><input class="in" type="date" name="expected"></label>' +
       '<label class="f"><span>&nbsp;</span><button class="btn primary" type="submit">Add</button></label></form></div></details>';
     if (closed.length) h += '<details class="mini"><summary>Arrived (' + closed.length + ')</summary>' + closed.map(waitRow).join('') + '</details>';
-    return h;
+    return h + notifyCardHTML();
+  }
+  /* ---------- Phone notifications (Web Push) and deadlines ---------- */
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (location.protocol === 'https:' || location.hostname === 'localhost'); }
+  function notifyCardHTML() {
+    var h = '<div class="card" id="notifyCard"><div class="card-k">' + ic('clock') + 'Phone notifications</div>';
+    var ios = /iPhone|iPad/.test(navigator.userAgent), standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    if (!cloudMode) h += '<p class="muted">Works on Shift Desk online (the https link), signed in.</p>';
+    else if (ios && !standalone) h += '<p>On iPhone: open the link in Safari, tap Share, then Add to Home Screen. Open Shift Desk from the home screen and come back here to turn notifications on.</p>';
+    else if (!pushSupported()) h += '<p class="muted">This browser cannot get notifications.</p>';
+    else h += '<p>Get a ping for deadlines you set below, low filament, new orders and recaps. Checks every 5 minutes.</p><div class="btn-row"><button class="btn primary" data-act="pushOn">' + (Notification.permission === 'granted' ? 'Turn on for this device again' : 'Allow notifications') + '</button>' + (Notification.permission === 'granted' ? '<button class="btn" data-act="pushTest">Send a test</button>' : '') + '</div><p class="small muted" id="pushStatus">' + (Notification.permission === 'denied' ? 'Blocked in this browser settings. Allow it there first.' : '') + '</p>';
+    h += '<h3 style="margin-top:14px">Deadlines</h3>' + (D.reminders.length ? '<ul class="plain">' + D.reminders.slice().sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); }).map(function (r) { return '<li class="wait-row"><div class="wait-main"><div class="wait-what">' + esc(r.text) + '</div><div class="small muted">' + esc(niceDT(r.at)) + '</div></div><button class="btn sm ghost" data-act="remDel" data-id="' + esc(r.id) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted small">No deadlines set.</p>') +
+      '<form data-form="remSave" class="form-grid"><label class="f"><span>What</span><input class="in" name="text" required placeholder="Batch count due"></label><label class="f"><span>When</span><input class="in" type="datetime-local" name="at" required></label><label class="f"><span>&nbsp;</span><button class="btn" type="submit">Add deadline</button></label></form>';
+    return h + '</div>';
+  }
+  function b64url(s2) { var pad2 = '='.repeat((4 - s2.length % 4) % 4), b = atob((s2 + pad2).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function pushStatus(t) { var e = $('#pushStatus'); if (e) e.textContent = t; else toast(t); }
+  function pushOn() {
+    if (!pushSupported()) return pushStatus('This browser cannot get notifications.');
+    Notification.requestPermission().then(function (perm) {
+      if (perm !== 'granted') return pushStatus('Not allowed. Tap Allow when it asks.');
+      return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+        return fetch(CLOUD.url + '/functions/v1/push', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.key }, body: JSON.stringify({ action: 'pubkey' }) }).then(function (r) { return r.json(); }).then(function (k) {
+          return reg.pushManager.getSubscription().then(function (old) { return old || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64url(k.publicKey) }); });
+        });
+      }).then(function (sub) {
+        withToken(function (tok) {
+          if (!tok) return pushStatus('Sign in again first.');
+          cloudXHR('POST', '/rest/v1/push_subs?on_conflict=endpoint', { endpoint: sub.endpoint, sub: sub.toJSON(), device: who() + ' ' + (/iPhone|Android/.exec(navigator.userAgent) || ['PC'])[0] }, tok, function (st) {
+            pushStatus(st >= 200 && st < 300 || st === 409 ? 'On for this device.' : 'Could not save this device (' + st + ').'); if (st >= 200 && st < 300 || st === 409) rerender();
+          });
+        });
+      });
+    }).catch(function (e) { pushStatus('Did not work: ' + (e && e.message || e)); });
+  }
+  function pushTest() {
+    withToken(function (tok) {
+      fetch(CLOUD.url + '/functions/v1/push', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CLOUD.key, Authorization: 'Bearer ' + tok }, body: JSON.stringify({ action: 'test' }) }).then(function (r) { return r.json(); }).then(function (j) { pushStatus(j.ok ? 'Test sent to ' + j.sent + ' device(s).' : 'Test did not send.'); });
+    });
   }
   function waitRow(r) {
     var late = r.expected && parseISO(r.expected) < new Date() && !r.done;
@@ -764,6 +805,61 @@
     if (orphans.length) h += '<section class="section"><div class="section-title"><h2>Other</h2></div><ul class="tasks">' + orphans.map(function (x) { return taskHTML('today', x); }).join('') + '</ul></section>';
     h += '<details class="adder" id="addTask"><summary>+ Add a task</summary><div class="inner">' + taskForm('today', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="newDay">Start a new day (untick everything)</button></div>';
+    return h;
+  }
+
+  /* ---------- Creators (Hunter's research; every plan is a draft until Mike says go) ---------- */
+  var CREATOR_STATES = ['found', 'qualified', 'contacted', 'replied', 'deal', 'dropped'];
+  function creatorFrom(x) {
+    var st = String(x.status || '').toLowerCase(), status = 'found';
+    if (/^(dropped|parked|deprior)/.test(st)) status = 'dropped'; else CREATOR_STATES.forEach(function (k) { if (st.indexOf(k) === 0) status = k; });
+    var links = Array.isArray(x.profile_links) ? x.profile_links : String(x.profile_urls || x.links || '').split(/\s*\|\s*|\s*;\s*/);
+    var sg = isObj(x.strategy) ? x.strategy : { angle: x.content_concept || x.strategy || '', offer: x.proposed_format || '', what_to_say: '', timing: '', next_action: x.next_action || '' };
+    return { id: String(x.id || uid('cr')), name: x.name || x.creator_name || x.id, platform: x.platform || x.platforms || '', handles: x.handles || '', links: links.map(function (u) { return String(u).trim(); }).filter(function (u) { return /^https:\/\//.test(u); }),
+      status: status, trackerStatus: x.status || '', followers: x.followers || x['followers_as_shown (per platform; never summed)'] || '', category: x.category || '', fit: x.fit_rating || '', fitNotes: x.fit_notes || '', bestFit: x.best_lamp_and_why || '',
+      contact: x.public_business_contact_route || '', fee: x.known_fee || '', strategy: { angle: sg.angle || '', offer: sg.offer || '', what_to_say: sg.what_to_say || '', timing: sg.timing || '', next_action: sg.next_action || '' },
+      plan: x.giveaway_auction_or_gift_plan || '', auctions: Array.isArray(x.auctions) ? x.auctions : [], checked: x.date_checked || '', confidence: x.evidence_confidence || '', limits: x.data_limits || '' };
+  }
+  function parseCSV(t) {
+    var rows = [], row = [], cell = '', q = false;
+    for (var i = 0; i < t.length; i++) { var ch = t[i];
+      if (q) { if (ch === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"') q = true; else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\n' || ch === '\r') { if (ch === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch; }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    var hd = rows.shift() || []; return rows.filter(function (r) { return r.length > 1; }).map(function (r) { var o = {}; hd.forEach(function (h, j) { o[h] = r[j]; }); return o; });
+  }
+  function importCreators(list) {
+    var added = 0, updated = 0;
+    list.forEach(function (x) {
+      var c = creatorFrom(x), ex = D.creators.filter(function (y) { return y.id === c.id; })[0];
+      if (!ex) { D.creators.push(c); added++; return; }
+      var keepStatus = ex.statusBy ? ex.status : c.status, keepNotes = ex.myNotes;
+      Object.keys(c).forEach(function (k) { ex[k] = c[k]; }); ex.status = keepStatus; if (keepNotes) ex.myNotes = keepNotes; updated++;
+    });
+    save(); rerender(); toast(added + ' new creators, ' + updated + ' updated');
+  }
+  function pageCreators(arg) {
+    var f = ui.creatorFilter || 'active', q = (ui.creatorQ || '').toLowerCase();
+    var all = D.creators || [], list = all.filter(function (c) { return f === 'all' ? true : (f === 'active' ? c.status !== 'dropped' : c.status === f); });
+    if (q) list = list.filter(function (c) { return (c.name + ' ' + c.platform + ' ' + c.category + ' ' + c.handles).toLowerCase().indexOf(q) >= 0; });
+    var h = head('Creators', 'Who could feature our products, where to find them, and the plan for each. Every plan here is a draft. Nobody gets contacted without your yes.', '<button class="btn sm" data-act="creatorImport">Import from Hunter (JSON or CSV)</button>');
+    h += '<input type="file" id="creatorFile" accept=".json,.csv,application/json,text/csv" hidden>';
+    if (!all.length) return h + '<div class="empty">No creators yet. Tap Import from Hunter and pick the export file.</div>';
+    var counts = {}; all.forEach(function (c) { counts[c.status] = (counts[c.status] || 0) + 1; });
+    h += '<div class="chips" id="creatorChips">' + [['active', 'Active']].concat(CREATOR_STATES.map(function (k) { return [k, k.charAt(0).toUpperCase() + k.slice(1)]; })).concat([['all', 'All']]).map(function (k) { var n = k[0] === 'all' ? all.length : (k[0] === 'active' ? all.length - (counts.dropped || 0) : counts[k[0]] || 0); return '<button class="chip' + (k[0] === f ? ' on' : '') + '" data-act="creatorFilter" data-id="' + k[0] + '">' + esc(k[1]) + ' ' + n + '</button>'; }).join('') + '</div>';
+    h += '<label class="f"><span>Search</span><input class="in" data-change="creatorQ" value="' + esc(ui.creatorQ || '') + '" placeholder="Name, platform, niche"></label>';
+    h += '<ul class="tasks" id="creatorList">' + list.map(function (c) {
+      var key = 'cr:' + c.id, sg = c.strategy || {};
+      return '<li class="task ' + (isOpen(key) ? 'open' : '') + '" id="cr-' + esc(c.id) + '"><div class="t-row"><span class="tag ' + (c.status === 'dropped' ? 'unk' : 'acc') + '" style="margin:6px 0 0">' + esc(c.status.toUpperCase()) + '</span><button class="t-title" data-act="toggle" data-key="' + esc(key) + '">' + esc(c.name) + '<span class="chev">&#9656;</span><span class="t-meta">' + esc(c.platform) + (c.followers ? ' · ' + esc(c.followers.split('[')[0]) : '') + (c.fit ? ' · fit ' + esc(c.fit) : '') + '</span></button></div><div class="t-detail">' +
+        (c.links.length ? '<div class="btn-row">' + c.links.map(function (u) { return '<a class="btn sm" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u.replace(/^https:\/\/(www\.)?/, '').split('/')[0]) + '</a>'; }).join('') + '</div>' : '<p class="muted small">No links on file.</p>') +
+        '<div class="card plan"><div class="card-k">Plan <span class="tag est">DRAFT</span></div><dl class="facts">' +
+        [['Angle', sg.angle], ['Offer', sg.offer], ['What to say', sg.what_to_say], ['Timing', sg.timing], ['Next step', sg.next_action], ['Gift, giveaway or auction', c.plan]].map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + unk(r[1]) + '</dd>'; }).join('') + '</dl></div>' +
+        (c.auctions && c.auctions.length ? '<h3>Auctions</h3><ul>' + c.auctions.map(function (a) { return '<li>' + esc(typeof a === 'string' ? a : JSON.stringify(a)) + '</li>'; }).join('') + '</ul>' : '') +
+        '<dl class="facts"><dt>Niche</dt><dd>' + unk(c.category) + '</dd><dt>Best product and why</dt><dd>' + unk(c.bestFit) + '</dd><dt>Business contact</dt><dd>' + unk(c.contact) + '</dd><dt>Known fee</dt><dd>' + unk(c.fee) + '</dd><dt>Checked</dt><dd>' + unk(c.checked) + '</dd></dl>' +
+        (c.fitNotes ? '<details class="mini"><summary>Hunter notes</summary><p class="small muted">' + esc(c.fitNotes) + '</p>' + (c.limits ? '<p class="small muted">Limits: ' + esc(c.limits) + '</p>' : '') + '</details>' : '') +
+        '<div class="form-grid"><label class="f"><span>Status</span><select class="in" data-change="creatorStatus" data-id="' + esc(c.id) + '">' + CREATOR_STATES.map(function (k) { return '<option' + (c.status === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f"><span>Your notes</span><textarea class="in short" data-change="creatorNotes" data-id="' + esc(c.id) + '">' + esc(c.myNotes || '') + '</textarea></label></div></div></li>';
+    }).join('') + '</ul>';
     return h;
   }
 
@@ -938,7 +1034,7 @@
   function pageLamps(arg) {
     var i = Math.max(0, Math.min(D.lamps.length - 1, parseInt(arg || '0', 10) || 0));
     var L = D.lamps[i];
-    if (!L) return head('Lamps') + '<div class="empty">No lamps yet.</div>';
+    if (!L) return head('Lamps') + '<div class="empty">No products yet.</div>';
     var builds = D.builds.filter(function (b) { return b.lampId === L.id; }).length;
     var h = head(L.name, (L.nickname ? esc(L.nickname) + ' · ' : '') + 'Lamp ' + (i + 1) + ' of ' + D.lamps.length);
     h += '<div class="lamp-picker">' + D.lamps.map(function (x, j) { return '<a href="#lamps/' + j + '" class="' + (j === i ? 'active' : '') + '">' + esc(x.short || x.name) + '</a>'; }).join('') + '</div>';
@@ -1177,7 +1273,7 @@
       '<label class="f"><span>Category</span><input class="in" name="category" list="moneyCats" value="' + esc(e.category || '') + '" placeholder="Filament, Shipping, Sale..."></label>' +
       '<label class="f"><span>Vendor or buyer</span><input class="in" name="vendor" value="' + esc(e.vendor || '') + '" placeholder="Amazon, Etsy, Pirate Ship..."></label>' +
       '<label class="f"><span>Note</span><input class="in" name="note" value="' + esc(e.note || '') + '"></label>' +
-      '<label class="f"><span>Lamp (optional, for real profit per lamp)</span><select class="in" name="lampId"><option value="">Not tied to a lamp</option>' + D.lamps.map(function (L) { return '<option value="' + esc(L.id) + '"' + (e.lampId === L.id ? ' selected' : '') + '>' + esc(L.short || L.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f"><span>Product (optional, for real profit per product)</span><select class="in" name="lampId"><option value="">Not tied to a product</option>' + D.lamps.map(function (L) { return '<option value="' + esc(L.id) + '"' + (e.lampId === L.id ? ' selected' : '') + '>' + esc(L.short || L.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span>Order ID (optional)</span><input class="in" name="orderRef" value="' + esc(e.orderRef || '') + '"></label>' +
       '<label class="f"><span>Came from an ad (optional)</span><select class="in" name="adPlatform"><option value="">No, or not sure</option>' + AD_PLATFORMS.map(function (x) { return '<option' + (e.adPlatform === x ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label></div>' +
       '<datalist id="moneyCats">' + D.money.categories.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
@@ -1185,7 +1281,7 @@
     var rows = D.money.entries.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''); });
     h += '<section class="section"><div class="section-title"><h2>Log</h2><span class="muted small" id="moneyCount">' + rows.length + ' entries</span></div>';
     if (!rows.length) h += '<div class="empty">Nothing logged yet. Start with the next thing you buy or sell.</div>';
-    else h += '<div class="table-wrap"><table><thead><tr><th>Date</th><th>In/Out</th><th class="num">Amount</th><th>Category</th><th>Vendor</th><th>Lamp</th><th>Note</th><th></th></tr></thead><tbody>' + rows.map(function (r) {
+    else h += '<div class="table-wrap"><table><thead><tr><th>Date</th><th>In/Out</th><th class="num">Amount</th><th>Category</th><th>Vendor</th><th>Product</th><th>Note</th><th></th></tr></thead><tbody>' + rows.map(function (r) {
       var rl = r.lampId ? lampById(r.lampId) : null;
       return '<tr><td class="nowrap">' + esc(r.date) + '</td><td>' + (r.type === 'in' ? '<span class="tag ok">IN</span>' : '<span class="tag low">OUT</span>') + '</td><td class="num">' + money(num(r.amount)) + '</td><td>' + esc(r.category) + '</td><td>' + esc(r.vendor) + '</td><td>' + (rl ? esc(rl.short || rl.name) : '') + (r.orderRef ? '<div class="small muted">' + esc(r.orderRef) + '</div>' : '') + '</td><td>' + esc(r.note) + (r.by ? ' <span class="faint small">(' + esc(r.by) + ')</span>' : '') + '</td><td class="nowrap"><button class="btn sm" data-act="editMoney" data-id="' + esc(r.id) + '">Edit</button> <button class="btn sm danger" data-act="delMoney" data-id="' + esc(r.id) + '">Delete</button></td></tr>';
     }).join('') + '</tbody></table></div>';
@@ -1200,18 +1296,18 @@
       es.forEach(function (e) { var a = num(e.amount) || 0; if (e.type === 'in') { inn += a; if (/sale/i.test(e.category || '')) sales++; } else out += a; });
       return { L: L, inn: inn, out: out, net: inn - out, sales: sales };
     }).filter(Boolean);
-    var h = '<section class="section" id="realProfit"><div class="section-title"><h2>Real profit per lamp (from your log)</h2></div>';
-    if (!rows.length) return h + '<div class="empty">Nothing tied to a lamp yet. When you log a sale, its label, or its fees, pick the lamp in the form and the real numbers show here.</div></section>';
-    return h + '<div class="table-wrap"><table><thead><tr><th>Lamp</th><th class="num">Sales</th><th class="num">In</th><th class="num">Out</th><th class="num">Profit</th><th class="num">Per sale</th></tr></thead><tbody>' + rows.map(function (r) {
+    var h = '<section class="section" id="realProfit"><div class="section-title"><h2>Real profit per product (from your log)</h2></div>';
+    if (!rows.length) return h + '<div class="empty">Nothing tied to a product yet. When you log a sale, its label, or its fees, pick the product in the form and the real numbers show here.</div></section>';
+    return h + '<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Sales</th><th class="num">In</th><th class="num">Out</th><th class="num">Profit</th><th class="num">Per sale</th></tr></thead><tbody>' + rows.map(function (r) {
       return '<tr><td>' + esc(r.L.short || r.L.name) + '</td><td class="num">' + r.sales + '</td><td class="num">' + money(r.inn) + '</td><td class="num">' + money(r.out) + '</td><td class="num"><b>' + money(r.net) + '</b></td><td class="num">' + (r.sales ? money(r.net / r.sales) : '<span class="faint">no sale yet</span>') + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="small muted">A sale counts when its category says Sale. Out includes anything you tied to that lamp: labels, fees, parts.</p></section>';
+    }).join('') + '</tbody></table></div><p class="small muted">A sale counts when its category says Sale. Out includes anything you tied to that product: labels, fees, parts.</p></section>';
   }
   function calcHTML() {
     var c = D.money.calc, lamps = c.lamps || [], dests = c.destinations || [], s = ui.calc || {};
     var lampId = (lamps.filter(function (l) { return l.id === s.lamp; })[0] || lamps[0] || {}).id;
     var carrier = s.carrier || c.defaultCarrier || 'old';
     function sel(id, label, opts, cur) { return '<label class="f"><span>' + label + '</span><select class="in" id="' + id + '">' + opts.map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === cur ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select></label>'; }
-    return '<section class="section"><div class="section-title"><h2>Profit per lamp and break even</h2><button class="btn sm ghost" type="button" id="c-reset">Reset numbers</button></div><div class="card" id="calc">' +
+    return '<section class="section"><div class="section-title"><h2>Profit per unit and break even</h2><button class="btn sm ghost" type="button" id="c-reset">Reset numbers</button></div><div class="card" id="calc">' +
       (c.note ? '<div class="banner">' + esc(c.note) + '</div>' : '') +
       '<div class="form-grid">' +
       sel('c-lamp', 'Lamp', lamps, lampId) +
@@ -1285,7 +1381,7 @@
       var breakEven = (cost + F) / (1 - P2) - v.ship;
       var forTarget = isNum(v.target) ? (cost + F + v.target) / (1 - P2) - v.ship : null;
       out += '<div class="grid3" style="margin-top:8px">' +
-        '<div class="stat"><div class="k">Profit per lamp</div><div class="v ' + (profit >= 0 ? 'pos' : 'neg') + '" id="c-profit">' + money(profit) + '</div><div class="small muted">after fees, before your time</div></div>' +
+        '<div class="stat"><div class="k">Profit per unit</div><div class="v ' + (profit >= 0 ? 'pos' : 'neg') + '" id="c-profit">' + money(profit) + '</div><div class="small muted">after fees, before your time</div></div>' +
         '<div class="stat"><div class="k">Break even price</div><div class="v" id="c-be">' + money(breakEven) + '</div><div class="small muted">item price where profit is $0</div></div>' +
         '<div class="stat"><div class="k">Price for ' + (isNum(v.target) ? '$' + v.target : 'target') + ' profit</div><div class="v">' + (forTarget === null ? '<span class="unknown">set a target</span>' : money(forTarget)) + '</div><div class="small muted">same shipping charge</div></div></div>' +
         '<div class="table-wrap" style="margin-top:16px"><table><tbody>' +
@@ -1338,7 +1434,7 @@
   }
   function pageParts() {
     if (ui.countMode) return countModeHTML();
-    var h = head('Parts & Filament', 'What you have, what each lamp uses, and when to reorder.', '<button class="btn" data-act="countMode">Count mode</button>');
+    var h = head('Parts & Filament', 'What you have, what each product uses, and when to reorder.', '<button class="btn" data-act="countMode">Count mode</button>');
     var low = lowItems();
     var unknownCount = D.inventory.filter(function (i) { return !isNum(i.onHand); }).length;
     if (unknownCount) h += '<div class="banner">' + unknownCount + ' items have no count yet. Nobody has counted stock (the Workshop sheet is blank too). Tap Count mode to go one item at a time, or type in the On hand boxes. The app does the math from then on.</div>';
@@ -1359,7 +1455,7 @@
       }).join('') + '</tbody></table></div></section>';
     });
     h += '<details class="adder" id="addItem"><summary>+ Add an item</summary><div class="inner">' + itemForm(null) + '</div></details>';
-    h += '<section class="section"><div class="section-title"><h2>What each lamp uses</h2></div><p class="muted small">This is what "Mark lamp built" takes off. EST means nobody has weighed or sliced it for real yet. Type a real number and the EST tag goes away.</p><ul class="tasks">';
+    h += '<section class="section"><div class="section-title"><h2>What each product uses</h2></div><p class="muted small">This is what "Mark built" takes off. EST means nobody has weighed or sliced it for real yet. Type a real number and the EST tag goes away.</p><ul class="tasks">';
     D.lamps.forEach(function (L) {
       var key = 'usage:' + L.id;
       h += '<li class="task ' + (isOpen(key) ? 'open' : '') + '"><div class="t-row"><button class="t-title" data-act="toggle" data-key="' + key + '">' + esc(L.name) + '<span class="chev">&#9656;</span><span class="t-meta">' + (L.usage || []).length + ' parts listed</span></button></div><div class="t-detail">' +
@@ -1426,7 +1522,7 @@
   function resupplyHTML() {
     var r = D.restock.resupply; if (!r || !r.rows) return '';
     var h = '<section class="section" id="resupply"><div class="section-title"><h2>Resupply list (boxes, padding, cards)</h2><span class="muted small">Nothing ordered</span></div>' + (r.note ? '<div class="banner">' + esc(r.note) + '</div>' : '');
-    h += '<div class="table-wrap"><table><thead><tr><th>Item</th><th>Price</th><th class="num">Per lamp</th><th>Status</th></tr></thead><tbody>' + r.rows.map(function (x) {
+    h += '<div class="table-wrap"><table><thead><tr><th>Item</th><th>Price</th><th class="num">Per unit</th><th>Status</th></tr></thead><tbody>' + r.rows.map(function (x) {
       return '<tr id="rs-' + esc(x.id) + '"><td><b>' + esc(x.item) + '</b><div class="small muted">' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.where) + '</a>' : esc(x.where)) + (x.qty ? ' · qty ' + esc(x.qty) : '') + '</div>' + (x.note ? '<div class="small muted">' + esc(x.note) + '</div>' : '') + '</td>' +
         '<td>' + (x.price ? esc(x.price) + estTag(x.est) + (x.label ? ' <span class="tag unk">' + esc(x.label) + '</span>' : '') + '<div class="small muted">seen ' + esc(x.seen || '') + '</div>' : '<span class="unknown">' + UNKNOWN + '</span>') + '</td>' +
         '<td class="num nowrap">' + esc(x.perLamp || '') + '</td>' +
@@ -1705,6 +1801,11 @@
       case 'vaultCopy': var ve = (vaultMem.entries || []).filter(function (x) { return x.id === id; })[0]; if (ve && navigator.clipboard) navigator.clipboard.writeText(ve[el.getAttribute('data-f')] || '').then(function () { toast('Copied'); }, function () { toast('Copy did not work here'); }); vaultTouch(); break;
       case 'vaultDel': if (vaultMem.key && confirm('Delete this login for good?')) { vaultMem.entries = vaultMem.entries.filter(function (x) { return x.id !== id; }); vaultSeal().then(rerender); } break;
       case 'vaultExport': if (D.vault) download('shift-desk-logins-locked.json', JSON.stringify(D.vault, null, 1), 'application/json'); break;
+      case 'pushOn': pushOn(); break;
+      case 'pushTest': pushTest(); break;
+      case 'remDel': D.reminders = D.reminders.filter(function (x) { return x.id !== id; }); save(); rerender(); break;
+      case 'creatorImport': $('#creatorFile').click(); break;
+      case 'creatorFilter': ui.creatorFilter = id; saveUI(); rerender(); break;
       case 'top3Only': ui.top3Only = !ui.top3Only; saveUI(); rerender(); break;
       case 'waitDone': var wd = (D.waiting || []).filter(function (x) { return x.id === id; })[0]; if (wd) { wd.done = !wd.done; wd.doneAt = wd.done ? nowStamp() : null; save(); rerender(); } break;
       case 'waitDel': D.waiting = (D.waiting || []).filter(function (x) { return x.id !== id; }); save(); rerender(); break;
@@ -1798,8 +1899,8 @@
       case 'countStep': ui.countIdx = Math.max(0, Math.min(D.inventory.length - 1, (ui.countIdx || 0) + (+el.getAttribute('data-d')))); rerender(); var ci2 = $('#countInput'); if (ci2) ci2.focus(); break;
       case 'suggestReorder':
         var sug = suggestReorder();
-        if (!sug.length) { toast('Nothing to suggest. Every item used by a lamp already has a reorder level.'); break; }
-        if (!confirm('Set a reorder level of 2 builds worth on ' + sug.length + ' items that have none? (Uses the EST amounts per lamp. You can change any of them.)')) break;
+        if (!sug.length) { toast('Nothing to suggest. Every item used by a product already has a reorder level.'); break; }
+        if (!confirm('Set a reorder level of 2 builds worth on ' + sug.length + ' items that have none? (Uses the EST amounts per product. You can change any of them.)')) break;
         sug.forEach(function (x) { x.it.reorderAt = x.level; }); save(); rerender(); toast('Reorder levels set on ' + sug.length + ' items'); break;
       case 'signOut': if (confirm('Sign out of Shift Desk on this device? The copy saved on this device is cleared too.')) signOut(); break;
       case 'cloudOn': ui.cloud = true; saveUI(); location.reload(); break;
@@ -1854,6 +1955,7 @@
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.id === 'importFile') { importFile(el.files[0]); el.value = ''; return; }
+    if (el.id === 'creatorFile') { var cf = el.files[0]; el.value = ''; if (!cf) return; var rd2 = new FileReader(); rd2.onload = function () { try { var txt = String(rd2.result); var arr = /\.csv$/i.test(cf.name) ? parseCSV(txt) : JSON.parse(txt); if (!Array.isArray(arr)) arr = arr.creators || []; if (!arr.length) { toast('No creators in that file'); return; } importCreators(arr); } catch (e) { toast('Could not read that file'); } }; rd2.readAsText(cf); return; }
     var a = el.getAttribute('data-change'); if (!a) return;
     var id = el.getAttribute('data-id'), u;
     switch (a) {
@@ -1861,6 +1963,9 @@
       case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;
+      case 'creatorStatus': var cs2 = D.creators.filter(function (x) { return x.id === id; })[0]; if (cs2) { cs2.status = el.value; cs2.statusBy = who(); cs2.statusAt = nowStamp(); save(); toast('Saved'); } break;
+      case 'creatorNotes': var cn = D.creators.filter(function (x) { return x.id === id; })[0]; if (cn) { cn.myNotes = el.value; save(); toast('Saved'); } break;
+      case 'creatorQ': ui.creatorQ = el.value; rerender(); break;
       case 'moneyGoalBy': D.money.goalBy = el.value || null; save(); rerender(); break;
       case 'moneyGoal': var gv = num(el.value); D.money.goal = isNum(gv) && gv > 0 ? gv : null; save(); rerender(); break;
       case 'linkField': var lk = (D.links || []).filter(function (x) { return x.id === id; })[0]; if (lk) { var fv = el.value.trim(); if (el.getAttribute('data-field') === 'url' && fv && !/^https:\/\//i.test(fv)) { toast('Links must start with https://'); el.value = lk.url || ''; break; } lk[el.getAttribute('data-field')] = fv; save(); toast('Saved'); } break;
@@ -1956,10 +2061,13 @@
         setOpen('unit:' + nid, true); save(); rerender(); toast(nid + ' added'); break;
       case 'ideaSave': D.ideas.push({ id: uid('idea'), rank: D.ideas.length + 1, name: fd.name, price: fd.price, buyers: fd.buyers, pitch: fd.pitch, status: 'New', source: 'Added by ' + who() }); save(); rerender(); toast('Idea added'); break;
       case 'vaultCreate': case 'vaultUnlock': case 'vaultEntry': vaultSubmit(a, fd); break;
+      case 'remSave': var rd = new Date(fd.at); if (isNaN(rd)) { toast('Pick a date and time'); return; } D.reminders.push({ id: uid('rem'), text: fd.text, at: rd.toISOString(), by: who() }); save(); rerender(); toast('Deadline added'); break;
       case 'askSend':
         var actx = askContext();
         var am = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text, page: actx.page, pageTitle: actx.title };
-        D.chat.messages.push(am); D.chat.toGrok.push(am.id); $('#askText').value = ''; save(); renderAsk(); toast('Sent to Grok'); break;
+        D.chat.messages.push(am); D.chat.toGrok.push(am.id); $('#askText').value = ''; save(); renderAsk(); toast('Sent to Grok');
+        if (cloudMode) withToken(function (tok) { if (tok) cloudXHR('POST', '/functions/v1/ask-grok', { action: 'ask', page: actx.page, text: am.text, msg_id: am.id }, tok, function () {}); });
+        break;
       case 'chatSend':
         if (!fd.text) return;
         var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text };

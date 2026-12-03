@@ -499,3 +499,5 @@ a.chip{text-decoration:none}.chip.on{border-color:var(--accent);color:var(--text
   .main{padding-bottom:210px}
   .next-up{right:72px}
 }
+button.chip{cursor:pointer;min-height:40px}
+.plan{margin:10px 0;padding:14px 16px}

@@ -1,3 +1,3 @@
-{ "name": "Shift Desk", "short_name": "Shift Desk", "start_url": "index.html#today", "display": "standalone",
+{ "name": "Shift Desk", "short_name": "Shift Desk", "id": "./", "scope": "./", "start_url": "index.html#today", "display": "standalone",
   "background_color": "#141414", "theme_color": "#0d0d0d",
-  "icons": [ { "src": "assets/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }, { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" } ] }
+  "icons": [ { "src": "assets/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }, { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }
