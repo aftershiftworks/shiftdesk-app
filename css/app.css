@@ -445,3 +445,4 @@ body.login-mode .next-up,body.login-mode .side-next{display:none !important}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important;scroll-behavior:auto !important}
 }
+.hero .btn{white-space:nowrap}
