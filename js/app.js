@@ -648,11 +648,12 @@
     var detail = '';
     if (editing) detail = taskForm(scope, t);
     else {
-      if (t.why) detail += '<p class="muted"><b>Why:</b> ' + esc(t.why) + '</p>';
+      if (t.why && !(scope === 'today' && t.whyLine && t.why.trim() === t.whyLine.trim())) detail += '<p class="muted"><b>Why:</b> ' + esc(t.why) + '</p>';
       if (steps.length) detail += '<ul class="steps">' + steps.map(function (s, i) {
-        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + esc(s.text) + (s.pick ? pickHTML(t, i, s.pick) : '') + (scope === 'today' ? linkStatusHTML(s.links) : '') + '</span></li>';
+        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + linkify(s.text) + (s.pick ? pickHTML(t, i, s.pick) : '') + (s.noteBox ? noteBoxHTML(t, i, s.noteBox) : '') + (scope === 'today' ? linkStatusHTML(s.links) : '') + '</span></li>';
       }).join('') + '</ul>';
-      if (t.notes) detail += '<div class="detail-notes">' + esc(t.notes) + '</div>';
+      if (t.notes) detail += '<div class="detail-notes">' + linkify(t.notes) + '</div>';
+      if (scope === 'today') detail += extraListsHTML(t);
       if (t.copy) detail += '<div class="copybox">' + esc(t.copy) + '</div><button class="btn sm" data-act="copy" data-text="' + esc(t.copy) + '">Copy this text</button>';
       if (t.source) detail += '<div class="source">Source: ' + esc(t.source) + '</div>';
       detail += '<div class="btn-row">' + (scope === 'today' ? '<button class="btn sm" data-act="star" data-id="' + esc(t.id) + '">' + (D.today.top3.indexOf(t.id) >= 0 ? 'Take out of top 3' : 'Put in top 3') + '</button>' : '') +
@@ -667,6 +668,32 @@
   // Short plain Why line, always visible under the task title (task.whyLine).
   function taskWhyHTML(t) {
     return t.whyLine ? '<div class="t-why"><b>Why:</b> ' + esc(t.whyLine) + '</div>' : '';
+  }
+  // Make https links in step and notes text tappable (text is escaped first).
+  function linkify(text) {
+    return esc(text).replace(/https?:\/\/[^\s<]+/g, function (u) {
+      var tail = '';
+      while (/[.,;:!?)]$/.test(u)) { tail = u.slice(-1) + tail; u = u.slice(0, -1); }
+      return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + tail;
+    });
+  }
+  // Free note line on a step (step.noteBox = { text, placeholder }). Saves on blur, shared with everyone.
+  function noteBoxHTML(t, i, nb) {
+    return '<textarea class="in step-note" data-change="stepNote" data-id="' + esc(t.id) + '" data-i="' + i + '" placeholder="' + esc(nb.placeholder || 'Type here') + '" aria-label="Note">' + esc(nb.text || '') + '</textarea>' +
+      (nb.by && nb.text ? '<div class="small muted">Written by ' + esc(nb.by) + (nb.at ? ' · ' + esc(niceTime(nb.at)) : '') + '</div>' : '');
+  }
+  // Extra collapsed checklists on a task (task.extraLists = [{ id, title, steps: [{ text, done }] }]).
+  // Open state is kept per device in ui.fold, and it stays open across redraws.
+  function extraListsHTML(t) {
+    var lists = t.extraLists; if (!Array.isArray(lists) || !lists.length) return '';
+    return lists.map(function (L, li) {
+      var key = t.id + ':' + (L.id || li), open = !!(ui.fold && ui.fold[key]);
+      var steps = L.steps || [], nd = steps.filter(function (s) { return s.done; }).length;
+      return '<details class="mini extra-list" data-fold="' + esc(key) + '"' + (open ? ' open' : '') + '><summary>' + esc(L.title || 'Checklist') + ' <span class="small muted">' + nd + ' of ' + steps.length + '</span></summary>' +
+        '<ul class="steps">' + steps.map(function (s, i) {
+          return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="extraStep" data-id="' + esc(t.id) + '" data-l="' + li + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + linkify(s.text) + '</span></li>';
+        }).join('') + '</ul></details>';
+    }).join('');
   }
   // Linked status: task.links / step.links = [{ task: id of the other person's task, waiting: 'Waiting on Mike: ...', ready: 'Ready: Mike finished ...' }]
   // It reads the other task's tick, so it flips by itself when that person checks it (8 second poll or Refresh).
@@ -2341,6 +2368,12 @@
         var stp = t.steps[+el.getAttribute('data-i')]; stp.done = el.getAttribute('data-force') ? true : el.checked; stp.doneAt = stp.done ? nowStamp() : null; if (stp.done && sc === 'today') logDay();
         if (t.steps.every(function (s) { return s.done; }) && !t.done) { t.done = true; t.doneAt = nowStamp(); t.doneBy = who(); toast('All steps done, task ticked'); }
         save(); rerender(); break;
+      case 'extraStep':
+        t = findTask('today', id); if (!t || !Array.isArray(t.extraLists)) break;
+        var xl = t.extraLists[+el.getAttribute('data-l')], xs = xl && xl.steps && xl.steps[+el.getAttribute('data-i')];
+        if (!xs) break;
+        xs.done = el.checked; xs.doneAt = xs.done ? nowStamp() : null; if (xs.done) logDay();
+        save(); rerender(); break;
       case 'star':
         var top = D.today.top3, pos = top.indexOf(id);
         if (pos >= 0) top.splice(pos, 1); else { if (top.filter(function (i2) { var t2 = findTask('today', i2); return t2 && inView(t2); }).length >= 3) { toast('Top 3 is full. Take one out first.'); break; } top.push(id); }
@@ -2446,6 +2479,13 @@
         break;
     }
   });
+  // Remember which extra checklists are open (per device), so a redraw does not close them.
+  document.addEventListener('toggle', function (ev) {
+    var d = ev.target; if (!d || !d.getAttribute || !d.hasAttribute('data-fold')) return;
+    ui.fold = ui.fold || {}; var k = d.getAttribute('data-fold');
+    if (d.open) ui.fold[k] = 1; else delete ui.fold[k];
+    saveUI();
+  }, true);
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.id === 'importFile') { importFile(el.files[0]); el.value = ''; return; }
@@ -2465,6 +2505,11 @@
         if (pk.steps.every(function (q) { return q.done; }) && !pk.done) { pk.done = true; pk.doneAt = nowStamp(); pk.doneBy = who(); toast('All picked, task ticked'); }
         else if (!pk.steps.every(function (q) { return q.done; }) && pk.done && !picked) { pk.done = false; pk.doneAt = null; pk.doneBy = null; }
         save(); rerender(); toast(picked ? 'Saved' : 'Choose one to finish this'); break;
+      case 'stepNote':
+        var nt = findTask('today', id), nst = nt && nt.steps && nt.steps[+el.getAttribute('data-i')];
+        if (!nst || !nst.noteBox) break;
+        nst.noteBox.text = el.value.trim(); nst.noteBox.by = nst.noteBox.text ? who() : null; nst.noteBox.at = nst.noteBox.text ? nowStamp() : null;
+        save(); toast('Saved'); break;
       case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); rerender(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;

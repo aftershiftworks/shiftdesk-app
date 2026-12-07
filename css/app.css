@@ -567,3 +567,8 @@ button.chip{cursor:pointer;min-height:40px}
 .btn.is-updated{border-color:#3f7d4e}
 .ask-refresh-note:empty{display:none}
 .ask-refresh-note{margin:-4px 0 8px}
+
+/* Emma prep: free note line on a step, and a collapsed extra checklist on a task */
+.step-note{display:block;width:100%;margin-top:6px;min-height:64px}
+.extra-list{margin:12px 0}
+.extra-list > summary{cursor:pointer;font-weight:650}
