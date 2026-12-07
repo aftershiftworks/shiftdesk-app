@@ -220,6 +220,12 @@
       });
       return res;
     }
+    // Steps inside a task have no id. Line them up by position when both sides still have the same steps, so two people ticking different steps both keep their tick.
+    if (Array.isArray(m) && Array.isArray(t) && m.length && m.length === t.length && m.every(isObj) && t.every(isObj) &&
+        m.every(function (x, i) { return typeof x.text === 'string' && x.text === t[i].text; })) {
+      var bs = Array.isArray(b) && b.length === m.length ? b : [];
+      return m.map(function (me, i) { return merge3(bs[i], me, t[i]); });
+    }
     return clone(m);   // both changed the same plain value: the newest action on this device wins
   }
   function fixChatAfterMerge(b, m, t, out) {
@@ -462,11 +468,20 @@
     if (!ui.theme && D.settings.theme) ui.theme = D.settings.theme;
     if (!ui.user) ui.user = 'Mike';
     saveUI();
-    if (cloudMode && !ui.userChosen) withToken(function (tok) {
+    if (cloudMode) withToken(function (tok) {
       if (!tok) return;
-      cloudXHR('GET', '/rest/v1/app_members?select=display_name', null, tok, function (st, j) {
-        var nm = st === 200 && Array.isArray(j) && j.length === 1 && j[0].display_name;
-        if ((nm === 'Mike' || nm === 'Emma') && ui.user !== nm) { ui.user = nm; saveUI(); if (booted) rerender(); }
+      cloudXHR('GET', '/rest/v1/app_members?select=user_id,display_name', null, tok, function (st, j) {
+        var row = st === 200 && Array.isArray(j) && j.length === 1 ? j[0] : null;
+        var nm = row && row.display_name;
+        if (nm !== 'Mike' && nm !== 'Emma') return;
+        // A different login on this device starts fresh: it gets its own name and its own list, even if someone picked a name here before.
+        var switched = !!(row.user_id && ui.accountId && ui.accountId !== row.user_id);
+        // Devices set up before this change have no saved login id. Emma has her own login now, so her first open shows her list.
+        if (row.user_id && !ui.accountId && nm === 'Emma') switched = true;
+        if (row.user_id) ui.accountId = row.user_id;
+        if (switched) { ui.userChosen = false; ui.todayFor = ''; }
+        if (!ui.userChosen && ui.user !== nm) ui.user = nm;
+        saveUI(); if (booted) rerender();
       });
     });
     applyLook();
@@ -579,15 +594,38 @@
     return '<div class="mode-strip local" id="modeStrip" role="status"><b>Browser only copy.</b> Only this browser sees this data. Grok and your phone cannot. ' + (CLOUD ? '<a href="#settings">Switch to Shift Desk online</a> in Settings. ' : '') +
       (ui.serverUp ? 'The shared copy is running on this PC: <a href="http://localhost:8765/#' + esc(route().page) + '">open the shared copy</a>.' : 'For the shared copy, run Start Shift Desk.bat.') + '</div>';
   }
+  // Unsent typing lives only in the text boxes. Keep it across any redraw (sync, Refresh, new reply).
+  // Only the two places people type to Grok. Other forms (like quick add filling the order form) redraw on purpose and must not get old values back.
+  function typingBoxes() { return [].slice.call(document.querySelectorAll('form[data-form=chatSend] textarea[name=text], #askText')); }
+  function boxKey(e, i) { var f = e.closest('form'); return (e.id ? '#' + e.id : '') + '|' + (e.getAttribute('name') || '') + '|' + (f ? (f.getAttribute('data-form') || '') + ':' + (f.getAttribute('data-id') || '') : '') + '|' + i; }
+  function captureTyping() {
+    var out = [], act = document.activeElement;
+    typingBoxes().forEach(function (e, i) {
+      out.push({ key: boxKey(e, i), value: e.value, focus: e === act, start: e.selectionStart, end: e.selectionEnd });
+    });
+    return out;
+  }
+  function restoreTyping(saved) {
+    if (!saved || !saved.length) return;
+    var boxes = typingBoxes();
+    boxes.forEach(function (e, i) {
+      var k = boxKey(e, i), hit = saved.filter(function (x) { return x.key === k; })[0];
+      if (!hit) return;
+      if (e.value !== hit.value) e.value = hit.value;
+      if (hit.focus && document.activeElement !== e) { try { e.focus({ preventScroll: true }); if (hit.start !== null && hit.start !== undefined) e.setSelectionRange(hit.start, hit.end); } catch (x) {} }
+    });
+  }
   function render(keepScroll) {
-    var y = window.scrollY;
-    pendingRender = false; formDirty = false; showNewerBar(false);
+    var y = window.scrollY, typed = captureTyping(), dirty = formDirty;
+    pendingRender = false; showNewerBar(false);
     renderNav();
     var r = route();
     var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators, profit: pageProfit, time: pageTime, printers: pagePrinters, howto: pageHowto }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
     renderNextUp(); renderAsk();
+    restoreTyping(typed);
+    formDirty = dirty;
     if (r.page === 'chat' && !keepScroll) setTimeout(function () { window.scrollTo(0, document.body.scrollHeight); }, 0);
     if (keepScroll) window.scrollTo(0, y);
   }
@@ -612,7 +650,7 @@
     else {
       if (t.why) detail += '<p class="muted"><b>Why:</b> ' + esc(t.why) + '</p>';
       if (steps.length) detail += '<ul class="steps">' + steps.map(function (s, i) {
-        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + esc(s.text) + (s.pick ? pickHTML(t, i, s.pick) : '') + '</span></li>';
+        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + esc(s.text) + (s.pick ? pickHTML(t, i, s.pick) : '') + (scope === 'today' ? linkStatusHTML(s.links) : '') + '</span></li>';
       }).join('') + '</ul>';
       if (t.notes) detail += '<div class="detail-notes">' + esc(t.notes) + '</div>';
       if (t.copy) detail += '<div class="copybox">' + esc(t.copy) + '</div><button class="btn sm" data-act="copy" data-text="' + esc(t.copy) + '">Copy this text</button>';
@@ -623,7 +661,27 @@
     return '<li class="task ' + (t.done ? 'done ' : '') + (open ? 'open' : '') + '" id="task-' + esc(t.id) + '">' +
       '<div class="t-row"><input type="checkbox" class="cb" data-act="' + scope + 'Done" data-id="' + esc(t.id) + '" ' + (t.done ? 'checked' : '') + ' aria-label="Mark done">' +
       '<button class="t-title" data-act="toggle" data-key="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + esc(t.title) + '<span class="chev">&#9656;</span>' + (meta.length ? '<span class="t-meta">' + meta.join(' · ') + '</span>' : '') + '</button></div>' +
+      (scope === 'today' ? taskWhyHTML(t) + linkStatusHTML(t.links) : '') +
       '<div class="t-detail">' + detail + '</div></li>';
+  }
+  // Short plain Why line, always visible under the task title (task.whyLine).
+  function taskWhyHTML(t) {
+    return t.whyLine ? '<div class="t-why"><b>Why:</b> ' + esc(t.whyLine) + '</div>' : '';
+  }
+  // Linked status: task.links / step.links = [{ task: id of the other person's task, waiting: 'Waiting on Mike: ...', ready: 'Ready: Mike finished ...' }]
+  // It reads the other task's tick, so it flips by itself when that person checks it (8 second poll or Refresh).
+  function linkReady(l) {
+    var o = findTask('today', l.task); if (!o) return false;
+    if (o.done) return true;
+    var st = o.steps || [];
+    return !!l.allSteps && st.length > 0 && st.every(function (q) { return q.done; });
+  }
+  function linkStatusHTML(links) {
+    if (!Array.isArray(links) || !links.length) return '';
+    return '<div class="t-links">' + links.map(function (l) {
+      var r = linkReady(l);
+      return '<span class="t-link ' + (r ? 'ready' : 'waiting') + '">' + esc(r ? l.ready : l.waiting) + '</span>';
+    }).join('') + '</div>';
   }
   function taskForm(scope, t) {
     var secs = scope === 'today' ? D.today.sections : D.content.sections;
@@ -1144,7 +1202,8 @@
     var thread = D.chat.messages.slice(-6);
     var canTalk = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
     var keep = $('#askText') ? $('#askText').value : '';
-    pn.innerHTML = '<div class="ask-head"><b>Ask Grok</b><span class="small muted">about ' + esc(ctx.title) + '</span><button class="btn sm ghost" data-act="askClose" aria-label="Close">Close</button></div>' +
+    pn.innerHTML = '<div class="ask-head"><b>Ask Grok</b><span class="small muted">about ' + esc(ctx.title) + '</span><button class="btn sm" type="button" data-act="refreshNow">' + refreshLabel() + '</button><button class="btn sm ghost" data-act="askClose" aria-label="Close">Close</button></div>' +
+      '<div class="small muted ask-refresh-note" id="askRefreshNote" role="status">' + esc(refreshNote) + '</div>' +
       '<div class="ask-thread" id="askThread">' + (thread.length ? thread.map(function (m) { return '<div class="ask-msg ' + (m.author === 'grok' ? 'g' : 'm') + '"><span class="small muted">' + esc(m.author === 'grok' ? 'Grok' : (m.by || 'You')) + ' · ' + esc(niceTime(m.time)) + (m.page ? ' · ' + esc(m.page) : '') + '</span><div>' + esc(m.text) + '</div></div>'; }).join('') : '<div class="small muted">Ask anything about this page. Replies can take a few minutes.</div>') + '</div>' +
       '<form data-form="askSend" class="ask-form"><textarea class="in" id="askText" name="text" required placeholder="What are you dealing with?">' + esc(keep) + '</textarea><div class="btn-row">' +
       (canTalk ? '<button class="btn" type="button" data-act="askMic" id="askMic">' + ic('chat') + 'Talk</button>' : '<span class="small muted">To talk, tap the mic on your phone keyboard.</span>') +
@@ -2090,16 +2149,64 @@
     return h;
   }
 
+  function chatThreadHTML() {
+    var m = D.chat.messages;
+    return m.length ? m.map(function (x) {
+      var isG = x.author === 'grok';
+      return '<div class="msg ' + (isG ? 'grok' : 'mike') + '"><span class="who">' + (isG ? 'Grok' : esc(x.by || 'Mike')) + ' · ' + niceTime(x.time) + (!isG && D.chat.toGrok.indexOf(x.id) >= 0 ? ' · waiting on Grok' : '') + '</span>' + esc(x.text) + '</div>';
+    }).join('') : '<div class="empty">No messages yet. Type something below.</div>';
+  }
+  // Refresh button (Chat page and the Ask Grok box): pulls the latest saved copy now instead of waiting for the 8 second check.
+  var refreshState = '', refreshNote = '', refreshNoteTimer = null;
+  function refreshLabel() { return refreshState === 'busy' ? 'Checking' : refreshState === 'done' ? 'Updated' : 'Refresh'; }
+  function paintRefresh() {
+    [].slice.call(document.querySelectorAll('[data-act=refreshNow]')).forEach(function (b) { b.textContent = refreshLabel(); b.disabled = refreshState === 'busy'; b.classList.toggle('is-updated', refreshState === 'done'); });
+    var n = $('#chatRefreshNote'); if (n) n.textContent = refreshNote;
+    var an = $('#askRefreshNote'); if (an) an.textContent = refreshNote;
+  }
+  function setRefreshNote(txt, ms) {
+    refreshNote = txt; clearTimeout(refreshNoteTimer);
+    if (ms) refreshNoteTimer = setTimeout(function () { refreshNote = ''; refreshState = ''; paintRefresh(); }, ms);
+    paintRefresh();
+  }
+  function refreshNow() {
+    if (refreshState === 'busy') return;
+    refreshState = 'busy'; setRefreshNote('');
+    if (!serverMode) {
+      var had = !!(D.chat && D.chat.fromGrok && D.chat.fromGrok.length);
+      if (had) { normalize(D); save(); }
+      var th0 = $('#thread'); if (th0) th0.innerHTML = chatThreadHTML();
+      refreshState = 'done'; setRefreshNote(had ? 'Updated. New messages are below.' : 'Updated. This copy is not online.', 3000); return;
+    }
+    fetchServer(function (disk, status, tag) {
+      if (status === 200 && disk && disk.meta) {
+        var before = JSON.stringify(D.chat && D.chat.messages);
+        var hadReplies = !!(disk.chat && disk.chat.fromGrok && disk.chat.fromGrok.length);
+        if (tag !== baseTag || hadReplies) mergeIn(disk, tag);
+        if (D.chat && D.chat.fromGrok && D.chat.fromGrok.length) { normalize(D); save(); }
+        var changed = before !== JSON.stringify(D.chat && D.chat.messages);
+        // Show the newest chat even if the redraw was held back for typing. Only the thread is redrawn, so the text box is left alone.
+        var th = $('#thread'); if (th) th.innerHTML = chatThreadHTML();
+        var at = $('#askThread'); if (at) { var keepTop = at.scrollTop; renderAsk(); }
+        refreshState = 'done';
+        setRefreshNote(changed ? 'Updated. New messages are below.' : 'Updated. No new messages.', 3000);
+      } else if (status === 401) {
+        refreshState = ''; needLogin('Signed out. Sign in again.');
+      } else {
+        refreshState = ''; setRefreshNote('Could not refresh. Check your connection and try again.', 4000);
+      }
+    });
+  }
+
   /* ---------- 9 Chat ---------- */
   function pageChat() {
     var h = head('Chat with Grok', 'Leave a note. Grok reads it and answers here.');
     h += '<div class="banner"><b>Chat with Grok:</b> ' + (pingState === 'on' ? 'Grok got a ping when you sent that. Answers usually show up here within a couple of minutes, and this page updates by itself.' : 'Type here and Grok answers here. Replies can be a few minutes behind. They are not instant, and this page updates by itself.') + (cloudMode ? '' : ' This copy is not online, so Grok cannot see it until you use Shift Desk online.') + '</div>';
     var m = D.chat.messages;
-    h += '<div class="thread" id="thread">' + (m.length ? m.map(function (x) {
-      var isG = x.author === 'grok';
-      return '<div class="msg ' + (isG ? 'grok' : 'mike') + '"><span class="who">' + (isG ? 'Grok' : esc(x.by || 'Mike')) + ' · ' + niceTime(x.time) + (!isG && D.chat.toGrok.indexOf(x.id) >= 0 ? ' · waiting on Grok' : '') + '</span>' + esc(x.text) + '</div>';
-    }).join('') : '<div class="empty">No messages yet. Type something below.</div>') + '</div>';
+    h += '<div class="chat-tools"><button class="btn" type="button" data-act="refreshNow" id="chatRefresh">' + refreshLabel() + '</button><span class="small muted" id="chatRefreshNote" role="status">' + esc(refreshNote) + '</span></div>';
+    h += '<div class="thread" id="thread">' + chatThreadHTML() + '</div>';
     h += '<form data-form="chatSend" class="card"><label class="f"><span>Message to Grok (sending as ' + esc(who()) + ')</span><textarea class="in" name="text" required placeholder="Like: I used 2 rolls of tape, fix the count. Or: what should I film tomorrow?"></textarea></label><div class="btn-row"><button class="btn primary" type="submit">Send</button>' +
+      '<button class="btn" type="button" data-act="refreshNow">' + refreshLabel() + '</button>' +
       (D.chat.toGrok.length ? '<button class="btn" type="button" data-act="copyUnanswered">Copy unanswered for Grok (' + D.chat.toGrok.length + ')</button>' : '') + '</div></form>';
     return h;
   }
@@ -2273,6 +2380,7 @@
         if (!confirm('Take back the pass on check ' + (qi2 + 1) + ' for ' + qu2.id + '?')) break;
         qu2.checks[qi2] = null; if (qu2.state === 'checked') qu2.state = 'assembled';
         save(); rerender(); break;
+      case 'refreshNow': refreshNow(); break;
       case 'loadPending':
         if (formDirty && !confirm('You have typing that is not saved yet. Load the new changes anyway? Your typing will be cleared.')) break;
         render(true); break;

@@ -551,3 +551,19 @@ button.chip{cursor:pointer;min-height:40px}
 .pick textarea{min-height:76px}
 .pick-chosen{margin-top:6px;color:var(--muted)}
 #todayFor{margin:0 0 14px}
+
+/* Why line and linked status on Today tasks */
+.t-why{padding:0 16px 12px 62px;color:var(--text);font-size:max(15px,.9em);line-height:1.45}
+.t-why b{color:var(--accent-text)}
+.t-links{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 62px}
+.steps .t-links{padding:6px 0 0}
+.t-link{display:inline-block;border-radius:999px;padding:3px 10px;font-size:max(14px,.82em);border:1px solid var(--line2);background:var(--panel2);color:var(--muted)}
+.t-link.ready{border-color:#3f7d4e;color:#9fd3ab}
+.t-link.waiting{border-color:#7a5a2a;color:var(--warn)}
+.task.done .t-why,.task.done .t-links{opacity:.8}
+/* Chat refresh */
+.chat-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.chat-tools .btn{min-width:120px}
+.btn.is-updated{border-color:#3f7d4e}
+.ask-refresh-note:empty{display:none}
+.ask-refresh-note{margin:-4px 0 8px}
