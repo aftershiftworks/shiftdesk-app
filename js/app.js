@@ -103,6 +103,11 @@
   function item(id) { for (var i = 0; i < D.inventory.length; i++) if (D.inventory[i].id === id) return D.inventory[i]; return null; }
   function lampById(id) { for (var i = 0; i < D.lamps.length; i++) if (D.lamps[i].id === id) return D.lamps[i]; return null; }
   function who() { return ui.user || 'Mike'; }
+  // Whose list is on screen. Sections carry an owner (Mike, Emma or Both). A section with no owner is Mike's.
+  function secOwner(sid) { var s = ((D && D.today && D.today.sections) || []).filter(function (x) { return x.id === sid; })[0]; return (s && s.owner) || 'Mike'; }
+  function viewFor() { var v = ui.todayFor || who(); return (v === 'Mike' || v === 'Emma') ? v : 'all'; }
+  function inView(t) { var v = viewFor(); if (v === 'all') return true; var o = secOwner(t.sectionId); return o === 'Both' || o === v; }
+  function viewTasks() { return D.today.tasks.filter(inView); }
   function copyText(text) {
     function fallback() { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} document.body.removeChild(ta); }
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).catch(fallback); else fallback();
@@ -457,6 +462,13 @@
     if (!ui.theme && D.settings.theme) ui.theme = D.settings.theme;
     if (!ui.user) ui.user = 'Mike';
     saveUI();
+    if (cloudMode && !ui.userChosen) withToken(function (tok) {
+      if (!tok) return;
+      cloudXHR('GET', '/rest/v1/app_members?select=display_name', null, tok, function (st, j) {
+        var nm = st === 200 && Array.isArray(j) && j.length === 1 && j[0].display_name;
+        if ((nm === 'Mike' || nm === 'Emma') && ui.user !== nm) { ui.user = nm; saveUI(); if (booted) rerender(); }
+      });
+    });
     applyLook();
     if (!location.hash) location.hash = '#today';
     render();
@@ -481,7 +493,7 @@
   function route() { var h = (location.hash || '#today').slice(1).split('/'); return { page: h[0] || 'today', arg: h[1] }; }
   function badgeFor(id) {
     var n = 0;
-    if (id === 'today') n = D.today.tasks.filter(function (t) { return !t.done; }).length;
+    if (id === 'today') n = viewTasks().filter(function (t) { return !t.done; }).length;
     if (id === 'restock') n = lowItems().length;
     if (id === 'orders') n = D.orders.filter(function (o) { return o.status !== 'shipped'; }).length;
     if (id === 'chat') n = D.chat.toGrok.length;
@@ -600,7 +612,7 @@
     else {
       if (t.why) detail += '<p class="muted"><b>Why:</b> ' + esc(t.why) + '</p>';
       if (steps.length) detail += '<ul class="steps">' + steps.map(function (s, i) {
-        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + esc(s.text) + '</span></li>';
+        return '<li class="' + (s.done ? 'sdone' : '') + '"><input type="checkbox" class="cb small" data-act="' + scope + 'Step" data-id="' + esc(t.id) + '" data-i="' + i + '" ' + (s.done ? 'checked' : '') + ' aria-label="Step done"><span>' + esc(s.text) + (s.pick ? pickHTML(t, i, s.pick) : '') + '</span></li>';
       }).join('') + '</ul>';
       if (t.notes) detail += '<div class="detail-notes">' + esc(t.notes) + '</div>';
       if (t.copy) detail += '<div class="copybox">' + esc(t.copy) + '</div><button class="btn sm" data-act="copy" data-text="' + esc(t.copy) + '">Copy this text</button>';
@@ -627,9 +639,9 @@
 
   /* ---------- 1 Today ---------- */
   function orderedTasks() {
-    var order = D.today.top3.map(function (id) { return findTask('today', id); }).filter(Boolean);
-    D.today.sections.forEach(function (s) { D.today.tasks.forEach(function (t) { if (t.sectionId === s.id && order.indexOf(t) < 0) order.push(t); }); });
-    D.today.tasks.forEach(function (t) { if (order.indexOf(t) < 0) order.push(t); });
+    var order = D.today.top3.map(function (id) { return findTask('today', id); }).filter(function (t) { return t && inView(t); });
+    D.today.sections.forEach(function (s) { D.today.tasks.forEach(function (t) { if (t.sectionId === s.id && inView(t) && order.indexOf(t) < 0) order.push(t); }); });
+    D.today.tasks.forEach(function (t) { if (inView(t) && order.indexOf(t) < 0) order.push(t); });
     return order;
   }
   function nextStep() {
@@ -663,7 +675,7 @@
   ];
   function dayProgress() {
     var tot = 0, dn = 0;
-    D.today.tasks.forEach(function (x) { var st = x.steps || []; if (st.length) { tot += st.length; dn += x.done ? st.length : st.filter(function (q) { return q.done; }).length; } else { tot += 1; dn += x.done ? 1 : 0; } });
+    viewTasks().forEach(function (x) { var st = x.steps || []; if (st.length) { tot += st.length; dn += x.done ? st.length : st.filter(function (q) { return q.done; }).length; } else { tot += 1; dn += x.done ? 1 : 0; } });
     var pct = tot ? Math.round(100 * dn / tot) : 0;
     var m = MILESTONES[0]; MILESTONES.forEach(function (x) { if (pct >= x.at) m = x; });
     return { tot: tot, dn: dn, pct: pct, m: m };
@@ -925,9 +937,26 @@
     if (!wins.length) return h + '<span class="wins-empty">Nothing ticked yet today. Each step you finish shows up here with the time.</span></div></div>';
     return h + wins.slice().reverse().map(function (w) { var tm = new Date(w.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return '<span class="win' + (w.big ? ' big' : '') + '"><b>' + esc(tm) + '</b>' + esc(w.text) + '</span>'; }).join('') + '</div></div>';
   }
+  function todayForHTML() {
+    var v = viewFor();
+    return '<div class="chips" id="todayFor" role="group" aria-label="Whose list">' + [['Mike', "Mike's list"], ['Emma', "Emma's list"], ['all', 'Everything']].map(function (k) {
+      return '<button type="button" class="chip' + (k[0] === v ? ' on' : '') + '" data-act="todayFor" data-id="' + k[0] + '" aria-pressed="' + (k[0] === v) + '">' + esc(k[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  // A step can carry a dropdown (step.pick = { options: [...], value, own }). The last choice is "My own idea".
+  function pickHTML(t, i, p) {
+    var own = p.value === '__own', opts = p.options || [];
+    return '<div class="pick"><select class="in" data-change="stepPick" data-id="' + esc(t.id) + '" data-i="' + i + '" aria-label="Pick a setup"><option value="">Choose one</option>' +
+      opts.map(function (o) { return '<option value="' + esc(o) + '"' + (p.value === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') +
+      '<option value="__own"' + (own ? ' selected' : '') + '>My own idea</option></select>' +
+      (p.value && !own ? '<div class="small pick-chosen"><b>Chosen:</b> ' + esc(p.value) + '</div>' : '') +
+      (own ? '<textarea class="in" data-change="stepPickOwn" data-id="' + esc(t.id) + '" data-i="' + i + '" placeholder="Write your idea: the spot, the props, what happens">' + esc(p.own || '') + '</textarea>' : '') +
+      (p.by && p.value ? '<div class="small muted">Picked by ' + esc(p.by) + (p.at ? ' · ' + esc(niceTime(p.at)) : '') + '</div>' : '') + '</div>';
+  }
   function pageToday() {
-    var t = D.today, total = t.tasks.length, done = t.tasks.filter(function (x) { return x.done; }).length;
-    var h = head('Today', niceDate(todayISO()) + ' · ' + done + ' of ' + total + ' done', '<div class="btn-row" style="margin:0">' + toggleHTML('top3Only', ui.top3Only, 'Just the top 3') + toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy') + '</div>');
+    var t = D.today, vt = viewTasks(), total = vt.length, done = vt.filter(function (x) { return x.done; }).length;
+    var h = head('Today', niceDate(todayISO()) + ' · ' + (viewFor() === 'all' ? '' : viewFor() + "'s list · ") + done + ' of ' + total + ' done', '<div class="btn-row" style="margin:0">' + toggleHTML('top3Only', ui.top3Only, 'Just the top 3') + toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy') + '</div>');
+    h += todayForHTML();
     h += notifyCardHTML(true);
     if (t.date && t.date !== todayISO()) h += '<div class="banner">This list was made for ' + niceDate(t.date) + '. Tick what still matters, delete the rest, or ask Grok for a fresh list.</div>';
     if (ui.lowEnergy) {
@@ -939,7 +968,7 @@
         '<button class="btn" data-act="lowEnergy">Show the full list</button></div></div>';
     }
     h += heroHTML() + winsHTML() + postIdeaHTML();
-    var top = t.top3.map(function (id) { return findTask('today', id); }).filter(Boolean);
+    var top = t.top3.map(function (id) { return findTask('today', id); }).filter(function (x) { return x && inView(x); });
     h += '<div class="today-grid"><div class="card top3" id="top3"><div class="card-k">The 3 that matter most</div><ol class="top3-list">' + (top.length ? top.map(function (x, i) {
       return '<li class="' + (x.done ? 'is-done' : '') + '"><span class="num-badge">' + (x.done ? ic('check') : (i + 1)) + '</span><a href="#today" data-act="jump" data-id="' + esc(x.id) + '">' + esc(x.title) + '</a>' + (x.done ? ' <span class="tag ok">DONE</span>' : '') + '</li>';
     }).join('') : '<li class="muted">Open a task and tap "Put in top 3".</li>') + '</ol></div>' + batchCard() + '</div>';
@@ -948,9 +977,9 @@
       return h;
     }
     var firstOpen = null;
-    t.sections.forEach(function (s) { if (!firstOpen && t.tasks.some(function (x) { return x.sectionId === s.id && !x.done; })) firstOpen = s.id; });
+    t.sections.forEach(function (s) { if (!firstOpen && t.tasks.some(function (x) { return x.sectionId === s.id && inView(x) && !x.done; })) firstOpen = s.id; });
     t.sections.forEach(function (s) {
-      var list = t.tasks.filter(function (x) { return x.sectionId === s.id; });
+      var list = t.tasks.filter(function (x) { return x.sectionId === s.id && inView(x); });
       if (!list.length) return;
       var nd = list.filter(function (x) { return x.done; }).length;
       var forced = list.some(function (x) { return isOpen('today:' + x.id) || ui.editing === 'today:' + x.id; });
@@ -958,7 +987,7 @@
       h += '<section class="section sec ' + (open ? 'is-open' : 'is-closed') + (nd === list.length ? ' all-done' : '') + '" id="sec-' + esc(s.id) + '"><button type="button" class="sec-head" data-act="secToggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' + ic('chev', 'sec-chev') + '<span class="sec-name">' + esc(s.name) + '</span><span class="sec-bar" aria-hidden="true"><i style="width:' + Math.round(100 * nd / list.length) + '%"></i></span><span class="sec-count">' + nd + ' of ' + list.length + '</span></button><ul class="tasks">' +
         list.map(function (x) { return taskHTML('today', x); }).join('') + '</ul></section>';
     });
-    var orphans = t.tasks.filter(function (x) { return !t.sections.some(function (s) { return s.id === x.sectionId; }); });
+    var orphans = t.tasks.filter(function (x) { return inView(x) && !t.sections.some(function (s) { return s.id === x.sectionId; }); });
     if (orphans.length) h += '<section class="section"><div class="section-title"><h2>Other</h2></div><ul class="tasks">' + orphans.map(function (x) { return taskHTML('today', x); }).join('') + '</ul></section>';
     h += '<details class="adder" id="addTask"><summary>+ Add a task</summary><div class="inner">' + taskForm('today', null) + '</div></details>';
     h += '<div class="btn-row"><button class="btn ghost" data-act="newDay">Start a new day (untick everything)</button></div>';
@@ -1087,6 +1116,18 @@
   }
 
   /* ---------- Ask Grok: floating on every page ---------- */
+  // Tell Grok a message is waiting. The Edge Function forwards it to the Grok webhook once that is set. The message is already saved in the shared chat either way.
+  var pingState = '';
+  function pingGrok(msg, page) {
+    if (!cloudMode) return;
+    withToken(function (tok) {
+      if (!tok) return;
+      cloudXHR('POST', '/functions/v1/ask-grok', { action: 'ask', page: page || 'chat', text: msg.text, msg_id: msg.id, by: msg.by || who() }, tok, function (st, j) {
+        pingState = (j && j.ok) ? 'on' : (j && j.inert) ? 'off' : 'err';
+        if (route().page === 'chat') rerender();
+      });
+    });
+  }
   function askContext() {
     var r = route(), cur = PAGES.filter(function (x) { return x.id === r.page; })[0], h1 = $('#page h1');
     return { page: r.page + (r.arg ? '/' + r.arg : ''), title: (h1 && h1.textContent) || (cur ? cur.name : '') };
@@ -2052,7 +2093,7 @@
   /* ---------- 9 Chat ---------- */
   function pageChat() {
     var h = head('Chat with Grok', 'Leave a note. Grok reads it and answers here.');
-    h += '<div class="banner"><b>Ask Grok:</b> replies can be a few minutes behind. They are not instant. ' + (cloudMode ? 'This is Shift Desk online. Tell Grok in the Grok app "check my Shift Desk chat" and it reads and answers here. Nothing checks it on a timer yet: a routine that reads this chat and writes tomorrow\'s Today list waits on your yes.' : serverMode ? 'This copy saves to data/data.json on BigLlama. Tell Grok in the Grok app "check my ops app chat" and it reads and answers here. Nothing checks it on a timer yet: a routine that reads this chat and writes tomorrow\'s Today list waits on your yes.' : 'This copy lives only in this browser, so Grok cannot see it yet. Either run Start Shift Desk.bat (saves to disk where Grok can read it), or tap "Copy unanswered for Grok" and paste it into the Grok app.') + '</div>';
+    h += '<div class="banner"><b>Chat with Grok:</b> ' + (pingState === 'on' ? 'Grok got a ping when you sent that. Answers usually show up here within a couple of minutes, and this page updates by itself.' : 'Type here and Grok answers here. Replies can be a few minutes behind. They are not instant, and this page updates by itself.') + (cloudMode ? '' : ' This copy is not online, so Grok cannot see it until you use Shift Desk online.') + '</div>';
     var m = D.chat.messages;
     h += '<div class="thread" id="thread">' + (m.length ? m.map(function (x) {
       var isG = x.author === 'grok';
@@ -2068,7 +2109,11 @@
     var h = head('Settings', 'Backups, look, and how this app works.');
     h += '<div class="settings-logo"><img src="assets/logo-tagline-600.png" alt="AfterShift Works"></div>';
     h += '<div class="card"><h2>Who is using this device</h2><p class="muted small">Saved on this device only, so Emma on her phone and Mike on the PC each keep their own name. It goes on chat messages, money entries, builds and ticked tasks. Only Mike can pass a QC check.</p><div class="btn-row">' + ['Mike', 'Emma'].map(function (n) { return '<button class="btn ' + (who() === n ? 'primary' : '') + '" data-act="setUser" data-v="' + n + '">' + n + '</button>'; }).join('') + '</div></div>';
-    if (cloudMode) { var se = loadSess() || {}; h += '<div class="card" id="cloudCard"><h2>Shift Desk online</h2><p>Signed in as <b>' + esc(se.email || '') + '</b>. The data lives in your private Supabase project (shift-desk). Only signed in members can read or change it.</p><div class="btn-row"><button class="btn" data-act="signOut">Sign out on this device</button>' + (location.protocol !== 'https:' ? '<button class="btn ghost" data-act="cloudOff">Go back to the copy on this PC</button>' : '') + '</div><p class="small muted">Sign out also clears the copy saved on this device.</p></div>'; }
+    if (cloudMode) { var se = loadSess() || {}; h += '<div class="card" id="cloudCard"><h2>Shift Desk online</h2><p>Signed in as <b>' + esc(se.email || '') + '</b>. The data lives in your private Supabase project (shift-desk). Only signed in members can read or change it.</p><div class="btn-row"><button class="btn" data-act="signOut">Sign out on this device</button>' + (location.protocol !== 'https:' ? '<button class="btn ghost" data-act="cloudOff">Go back to the copy on this PC</button>' : '') + '</div><p class="small muted">Sign out also clears the copy saved on this device.</p></div>' +
+      '<div class="card" id="pwCard"><h2>Change my password</h2><p class="muted small">Pick your own password. Use at least 10 characters. Only you will know it.</p><form data-form="pwChange" class="form-grid" autocomplete="on"><input type="text" name="username" autocomplete="username" value="' + esc(se.email || '') + '" hidden>' +
+      '<label class="f"><span>New password</span><input class="in" type="password" name="p1" autocomplete="new-password" minlength="10" required></label>' +
+      '<label class="f"><span>New password again</span><input class="in" type="password" name="p2" autocomplete="new-password" minlength="10" required></label>' +
+      '<div class="btn-row"><button class="btn primary" type="submit">Save my new password</button></div></form></div>'; }
     else if (CLOUD) h += '<div class="card" id="cloudCard"><h2>Shift Desk online</h2><p>Use the one shared copy that Mike, Emma and Grok all see, behind a sign in. This copy here stays as it is, as a fallback.</p><div class="btn-row"><button class="btn primary" data-act="cloudOn">Use Shift Desk online on this device</button></div><p class="small muted">To bring this copy\'s changes along, Export a backup here first, then Import it once you are signed in.</p></div>';
     var pre = null; try { pre = localStorage.getItem(KEY + '-preimport'); } catch (e) {}
     h += '<div class="card"><h2>Backup</h2><p>Export saves everything into one file called data.json. Do it every few days and before clearing the browser. Import loads a data.json back in. It checks the file first and shows what is in it before anything is replaced.</p>' +
@@ -2141,6 +2186,7 @@
       case 'creatorImport': $('#creatorFile').click(); break;
       case 'creatorFilter': ui.creatorFilter = id; saveUI(); rerender(); break;
       case 'top3Only': ui.top3Only = !ui.top3Only; saveUI(); rerender(); break;
+      case 'todayFor': ui.todayFor = id; saveUI(); rerender(); break;
       case 'waitDone': var wd = (D.waiting || []).filter(function (x) { return x.id === id; })[0]; if (wd) { wd.done = !wd.done; wd.doneAt = wd.done ? nowStamp() : null; save(); rerender(); } break;
       case 'waitDel': D.waiting = (D.waiting || []).filter(function (x) { return x.id !== id; }); save(); rerender(); break;
       case 'tl':
@@ -2190,7 +2236,7 @@
         save(); rerender(); break;
       case 'star':
         var top = D.today.top3, pos = top.indexOf(id);
-        if (pos >= 0) top.splice(pos, 1); else { if (top.length >= 3) { toast('Top 3 is full. Take one out first.'); break; } top.push(id); }
+        if (pos >= 0) top.splice(pos, 1); else { if (top.filter(function (i2) { var t2 = findTask('today', i2); return t2 && inView(t2); }).length >= 3) { toast('Top 3 is full. Take one out first.'); break; } top.push(id); }
         save(); rerender(); break;
       case 'todayEdit': case 'contentEdit': ui.editing = (a === 'todayEdit' ? 'today:' : 'content:') + id; rerender(); break;
       case 'cancelEdit': ui.editing = null; rerender(); break;
@@ -2282,7 +2328,7 @@
       case 'delIdea': if (confirm('Delete this idea?')) { D.ideas = D.ideas.filter(function (x) { return x.id !== id; }); save(); rerender(); } break;
       case 'copyUnanswered':
         copyText('From my Shift Desk chat:\n' + D.chat.messages.filter(function (m) { return D.chat.toGrok.indexOf(m.id) >= 0; }).map(function (m) { return '[' + niceTime(m.time) + '] ' + (m.by || 'Mike') + ': ' + m.text; }).join('\n')); break;
-      case 'setUser': ui.user = el.getAttribute('data-v'); saveUI(); rerender(); toast('This device is now ' + ui.user); break;
+      case 'setUser': ui.user = el.getAttribute('data-v'); ui.userChosen = true; saveUI(); rerender(); toast('This device is now ' + ui.user); break;
       case 'export': D.meta.lastExport = nowStamp(); save(); download('data.json', JSON.stringify(D, null, 2), 'application/json'); toast('Backup saved as data.json'); rerender(); break;
       case 'import': $('#importFile').click(); break;
       case 'textSize': ui.textSize = el.getAttribute('data-v'); applyLook(); saveUI(); rerender(); break;
@@ -2300,6 +2346,17 @@
     var id = el.getAttribute('data-id'), u;
     switch (a) {
       case 'lampField': lampById(id)[el.getAttribute('data-field')] = el.value; save(); toast('Saved'); break;
+      case 'stepPick': case 'stepPickOwn':
+        var pk = findTask('today', id), pst = pk && pk.steps && pk.steps[+el.getAttribute('data-i')];
+        if (!pst || !pst.pick) break;
+        if (a === 'stepPick') { pst.pick.value = el.value; pst.pick.by = el.value ? who() : null; pst.pick.at = el.value ? nowStamp() : null; if (el.value !== '__own') pst.pick.own = pst.pick.own || ''; }
+        else pst.pick.own = el.value.trim();
+        var picked = !!pst.pick.value && (pst.pick.value !== '__own' || !!pst.pick.own);
+        if (picked && !pst.done) { pst.done = true; pst.doneAt = nowStamp(); logDay(); }
+        else if (!picked && pst.done) { pst.done = false; pst.doneAt = null; }
+        if (pk.steps.every(function (q) { return q.done; }) && !pk.done) { pk.done = true; pk.doneAt = nowStamp(); pk.doneBy = who(); toast('All picked, task ticked'); }
+        else if (!pk.steps.every(function (q) { return q.done; }) && pk.done && !picked) { pk.done = false; pk.doneAt = null; pk.doneBy = null; }
+        save(); rerender(); toast(picked ? 'Saved' : 'Choose one to finish this'); break;
       case 'resupplyStatus': var rr = (D.restock.resupply.rows || []).filter(function (x) { return x.id === id; })[0]; if (rr) { rr.status = el.value; rr.statusBy = who(); rr.statusAt = nowStamp(); save(); rerender(); toast('Saved'); } break;
       case 'unitField': var uu = unitById(id); if (!uu) break; uu[el.getAttribute('data-field')] = el.getAttribute('data-field') === 'reservedFor' ? el.value.trim() : el.value; save(); rerender(); toast('Saved'); break;
       case 'countValue': var cit = item(id); if (!cit) break; cit.onHand = num(el.value); save(); toast(cit.name + ': ' + (isNum(cit.onHand) ? fmtQty(cit.onHand) + ' ' + cit.unit : 'cleared')); break;
@@ -2322,6 +2379,19 @@
     var form = ev.target, a = form.getAttribute('data-form'); if (!a) return;
     ev.preventDefault();
     if (a === 'login') { doLogin(form.elements.email.value.trim(), form.elements.password.value); return; }
+    if (a === 'pwChange') {
+      var p1 = form.elements.p1.value, p2 = form.elements.p2.value;
+      if (p1.length < 10) { toast('Use at least 10 characters'); return; }
+      if (p1 !== p2) { toast('The two do not match'); return; }
+      withToken(function (tok) {
+        if (!tok) { toast('Sign in again first'); return; }
+        cloudXHR('PUT', '/auth/v1/user', { password: p1 }, tok, function (st, j) {
+          if (st === 200) { form.reset(); toast('Password changed. Use it next time you sign in.'); }
+          else toast((j && (j.msg || j.message || j.error_description)) ? String(j.msg || j.message || j.error_description).slice(0, 120) : 'Could not change it. Try again.');
+        });
+      });
+      return;
+    }
     var fd = {}; Array.prototype.forEach.call(form.elements, function (e) { if (!e.name) return; fd[e.name] = e.type === 'checkbox' ? e.checked : e.value.trim(); });
     var id = form.getAttribute('data-id');
     switch (a) {
@@ -2419,12 +2489,12 @@
         var actx = askContext();
         var am = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text, page: actx.page, pageTitle: actx.title };
         D.chat.messages.push(am); D.chat.toGrok.push(am.id); $('#askText').value = ''; save(); renderAsk(); toast('Sent to Grok');
-        if (cloudMode) withToken(function (tok) { if (tok) cloudXHR('POST', '/functions/v1/ask-grok', { action: 'ask', page: actx.page, text: am.text, msg_id: am.id }, tok, function () {}); });
+        pingGrok(am, actx.page);
         break;
       case 'chatSend':
         if (!fd.text) return;
         var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text };
-        D.chat.messages.push(m); D.chat.toGrok.push(m.id); save(); render(); toast('Sent. Grok answers here.'); break;
+        D.chat.messages.push(m); D.chat.toGrok.push(m.id); save(); render(); toast('Sent. Grok answers here.'); pingGrok(m, 'chat'); break;
     }
   });
   function checkBackup(d) {

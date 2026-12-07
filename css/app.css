@@ -542,3 +542,12 @@ button.chip{cursor:pointer;min-height:40px}
 @media (max-width:720px){.pack-facts{grid-template-columns:1fr}}
 .pack-card.is-rec{border-color:var(--accent)}
 #packTotals td{vertical-align:top}
+
+/* Dec 7: dropdown picks inside a step, and the whose-list chips */
+.steps li>span{flex:1;min-width:0}
+.pick{display:inline-block;width:100%;margin-top:8px;font-weight:400;color:var(--text);text-decoration:none}
+.steps li.sdone .pick-chosen{color:var(--muted)}
+.pick select,.pick textarea{display:block;width:100%;margin-top:6px}
+.pick textarea{min-height:76px}
+.pick-chosen{margin-top:6px;color:var(--muted)}
+#todayFor{margin:0 0 14px}
