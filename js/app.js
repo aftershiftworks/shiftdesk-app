@@ -13,7 +13,7 @@
   var ui = loadUI();
 
   var PAGES = [
-    { id: 'today', name: 'Today' }, { id: 'lamps', name: 'Lamps' }, { id: 'money', name: 'Money' },
+    { id: 'today', name: 'Today' }, { id: 'videos', name: 'Video ideas' }, { id: 'lamps', name: 'Lamps' }, { id: 'money', name: 'Money' },
     { id: 'parts', name: 'Parts & Filament' }, { id: 'restock', name: 'Restock' }, { id: 'orders', name: 'Orders' },
     { id: 'content', name: 'Content Today' }, { id: 'ideas', name: 'Ideas' }, { id: 'chat', name: 'Chat with Grok' },
     { id: 'links', name: 'My Accounts' }, { id: 'settings', name: 'Settings' },
@@ -22,7 +22,7 @@
   ];
   // Six sections in the menu. Every feature lives as a tab inside one of them.
   var SECTIONS = [
-    { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['waiting', 'Waiting on'], ['recaps', 'Recaps'], ['chat', 'Chat with Grok']] },
+    { id: 's-today', name: 'Today', icon: 'today', tabs: [['today', 'Today'], ['videos', 'Video ideas'], ['waiting', 'Waiting on'], ['recaps', 'Recaps'], ['chat', 'Chat with Grok']] },
     { id: 's-om', name: 'Orders and Money', icon: 'money', tabs: [['pulse', 'The Pulse'], ['orders', 'Orders'], ['money', 'Money'], ['profit', 'Profit per product'], ['time', 'Time check']] },
     { id: 's-products', name: 'Products', icon: 'parts', tabs: [['lamps', 'Lamps'], ['printers', 'Print queue'], ['parts', 'Parts & Filament'], ['restock', 'Restock'], ['ideas', 'Ideas']] },
     { id: 's-content', name: 'Content', icon: 'content', tabs: [['content', 'Content'], ['creators', 'Creators']] },
@@ -145,6 +145,7 @@
     if (!Array.isArray(d.recaps)) d.recaps = [];
     if (!Array.isArray(d.reminders)) d.reminders = [];
     if (!Array.isArray(d.creators)) d.creators = [];
+    if (d.videoIdeas !== undefined && !isObj(d.videoIdeas)) d.videoIdeas = null;
     if (d.vault !== undefined && !isObj(d.vault)) d.vault = null;
     if (d.money.goalBy === undefined) d.money.goalBy = null;
     d.lamps.forEach(function (L) { if (!L.type) L.type = 'Lamp'; });
@@ -596,7 +597,7 @@
   }
   // Unsent typing lives only in the text boxes. Keep it across any redraw (sync, Refresh, new reply).
   // Only the two places people type to Grok. Other forms (like quick add filling the order form) redraw on purpose and must not get old values back.
-  function typingBoxes() { return [].slice.call(document.querySelectorAll('form[data-form=chatSend] textarea[name=text], #askText')); }
+  function typingBoxes() { return [].slice.call(document.querySelectorAll('form[data-form=chatSend] textarea[name=text], #askText, form[data-form=viAsk] textarea[name=text]')); }
   function boxKey(e, i) { var f = e.closest('form'); return (e.id ? '#' + e.id : '') + '|' + (e.getAttribute('name') || '') + '|' + (f ? (f.getAttribute('data-form') || '') + ':' + (f.getAttribute('data-id') || '') : '') + '|' + i; }
   function captureTyping() {
     var out = [], act = document.activeElement;
@@ -620,7 +621,7 @@
     pendingRender = false; showNewerBar(false);
     renderNav();
     var r = route();
-    var fn = { today: pageToday, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators, profit: pageProfit, time: pageTime, printers: pagePrinters, howto: pageHowto }[r.page] || pageToday;
+    var fn = { today: pageToday, videos: pageVideos, lamps: pageLamps, money: pageMoney, parts: pageParts, restock: pageRestock, orders: pageOrders, content: pageContent, ideas: pageIdeas, chat: pageChat, links: pageLinks, settings: pageSettings, pulse: pagePulse, waiting: pageWaiting, recaps: pageRecaps, vault: pageVault, creators: pageCreators, profit: pageProfit, time: pageTime, printers: pagePrinters, howto: pageHowto }[r.page] || pageToday;
     $('#page').innerHTML = modeStripHTML() + tabsHTML(fn === pageToday ? 'today' : r.page) + fn(r.arg);
     if (r.page === 'money') wireCalc();
     renderNextUp(); renderAsk();
@@ -659,7 +660,7 @@
       detail += '<div class="btn-row">' + (scope === 'today' ? '<button class="btn sm" data-act="star" data-id="' + esc(t.id) + '">' + (D.today.top3.indexOf(t.id) >= 0 ? 'Take out of top 3' : 'Put in top 3') + '</button>' : '') +
         '<button class="btn sm" data-act="' + scope + 'Edit" data-id="' + esc(t.id) + '">Edit</button><button class="btn sm danger" data-act="' + scope + 'Delete" data-id="' + esc(t.id) + '">Delete</button></div>';
     }
-    return '<li class="task ' + (t.done ? 'done ' : '') + (open ? 'open' : '') + '" id="task-' + esc(t.id) + '">' +
+    return '<li class="task ' + (t.done ? 'done ' : '') + (open ? 'open' : '') + '" id="task-' + esc(t.id) + '"' + ctxAttrs(scope === 'today' ? 'task' : 'content step', t.id, t.title) + '>' +
       '<div class="t-row"><input type="checkbox" class="cb" data-act="' + scope + 'Done" data-id="' + esc(t.id) + '" ' + (t.done ? 'checked' : '') + ' aria-label="Mark done">' +
       '<button class="t-title" data-act="toggle" data-key="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + esc(t.title) + '<span class="chev">&#9656;</span>' + (meta.length ? '<span class="t-meta">' + meta.join(' · ') + '</span>' : '') + '</button></div>' +
       (scope === 'today' ? taskWhyHTML(t) + linkStatusHTML(t.links) : '') +
@@ -1043,6 +1044,7 @@
     var h = head('Today', niceDate(todayISO()) + ' · ' + (viewFor() === 'all' ? '' : viewFor() + "'s list · ") + done + ' of ' + total + ' done', '<div class="btn-row" style="margin:0">' + toggleHTML('top3Only', ui.top3Only, 'Just the top 3') + toggleHTML('lowEnergy', ui.lowEnergy, 'Low energy') + '</div>');
     h += todayForHTML();
     h += notifyCardHTML(true);
+    h += viTodayCardHTML();
     if (t.date && t.date !== todayISO()) h += '<div class="banner">This list was made for ' + niceDate(t.date) + '. Tick what still matters, delete the rest, or ask Grok for a fresh list.</div>';
     if (ui.lowEnergy) {
       var n = nextStep();
@@ -1207,7 +1209,7 @@
     if (!cloudMode) return;
     withToken(function (tok) {
       if (!tok) return;
-      cloudXHR('POST', '/functions/v1/ask-grok', { action: 'ask', page: page || 'chat', text: msg.text, msg_id: msg.id, by: msg.by || who() }, tok, function (st, j) {
+      cloudXHR('POST', '/functions/v1/ask-grok', { action: 'ask', page: page || 'chat', text: msg.text, msg_id: msg.id, by: msg.by || who(), context: msg.context || null }, tok, function (st, j) {
         pingState = (j && j.ok) ? 'on' : (j && j.inert) ? 'off' : 'err';
         if (route().page === 'chat') rerender();
       });
@@ -1232,7 +1234,7 @@
     pn.innerHTML = '<div class="ask-head"><b>Ask Grok</b><span class="small muted">about ' + esc(ctx.title) + '</span><button class="btn sm" type="button" data-act="refreshNow">' + refreshLabel() + '</button><button class="btn sm ghost" data-act="askClose" aria-label="Close">Close</button></div>' +
       '<div class="small muted ask-refresh-note" id="askRefreshNote" role="status">' + esc(refreshNote) + '</div>' +
       '<div class="ask-thread" id="askThread">' + (thread.length ? thread.map(function (m) { return '<div class="ask-msg ' + (m.author === 'grok' ? 'g' : 'm') + '"><span class="small muted">' + esc(m.author === 'grok' ? 'Grok' : (m.by || 'You')) + ' · ' + esc(niceTime(m.time)) + (m.page ? ' · ' + esc(m.page) : '') + '</span><div>' + esc(m.text) + '</div></div>'; }).join('') : '<div class="small muted">Ask anything about this page. Replies can take a few minutes.</div>') + '</div>' +
-      '<form data-form="askSend" class="ask-form"><textarea class="in" id="askText" name="text" required placeholder="What are you dealing with?">' + esc(keep) + '</textarea><div class="btn-row">' +
+      '<form data-form="askSend" class="ask-form">' + ctxChipHTML() + '<textarea class="in" id="askText" name="text" required placeholder="What are you dealing with?">' + esc(keep) + '</textarea><div class="btn-row">' +
       (canTalk ? '<button class="btn" type="button" data-act="askMic" id="askMic">' + ic('chat') + 'Talk</button>' : '<span class="small muted">To talk, tap the mic on your phone keyboard.</span>') +
       '<button class="btn primary" type="submit">Send</button></div></form>';
     var th = $('#askThread'); if (th) th.scrollTop = th.scrollHeight;
@@ -2180,7 +2182,7 @@
     var m = D.chat.messages;
     return m.length ? m.map(function (x) {
       var isG = x.author === 'grok';
-      return '<div class="msg ' + (isG ? 'grok' : 'mike') + '"><span class="who">' + (isG ? 'Grok' : esc(x.by || 'Mike')) + ' · ' + niceTime(x.time) + (!isG && D.chat.toGrok.indexOf(x.id) >= 0 ? ' · waiting on Grok' : '') + '</span>' + esc(x.text) + '</div>';
+      return '<div class="msg ' + (isG ? 'grok' : 'mike') + '"><span class="who">' + (isG ? 'Grok' : esc(x.by || 'Mike')) + ' · ' + niceTime(x.time) + (!isG && D.chat.toGrok.indexOf(x.id) >= 0 ? ' · waiting on Grok' : '') + '</span>' + (x.context && x.context.title ? '<span class="msg-about">About: ' + esc(x.context.title) + '</span>' : '') + esc(x.text) + '</div>';
     }).join('') : '<div class="empty">No messages yet. Type something below.</div>';
   }
   // Refresh button (Chat page and the Ask Grok box): pulls the latest saved copy now instead of waiting for the 8 second check.
@@ -2225,6 +2227,130 @@
     });
   }
 
+
+  /* ---------- Video ideas: Emma reads, ticks, confirms; each idea has its own Ask box ---------- */
+  // Lives in D.videoIdeas = { ideas: [...], picked: { ids, at, by } }. Ticks stay on this device until Confirm picks.
+  var CTX_MAX_AGE = 3 * 3600000;
+  function ctxAttrs(kind, id, title) { return ' data-ctx-kind="' + esc(kind) + '" data-ctx-id="' + esc(id) + '" data-ctx-title="' + esc(title || '') + '"'; }
+  function liveCtx() { var c = ui.lastCtx; if (!c || !c.kind || !c.id) return null; var t = new Date(c.at).getTime(); return (!t || Date.now() - t > CTX_MAX_AGE) ? null : c; }
+  function sendCtx() {
+    var c = liveCtx(); if (!c) return null;
+    var o = { kind: c.kind, id: c.id, title: c.title || '', page: c.page || '', at: c.at };
+    if (c.kind === 'idea') { var x = viIdea(c.id); if (x) o.detail = x.lamps || ''; }
+    return o;
+  }
+  function ctxChipHTML() {
+    var c = liveCtx(); if (!c) return '';
+    return '<div class="ctx-chip small"><span>About: <b>' + esc(c.title || c.id) + '</b></span><button type="button" class="btn sm ghost" data-act="ctxClear">Not about that</button></div>';
+  }
+  function vi() { return D && isObj(D.videoIdeas) ? D.videoIdeas : null; }
+  function viIdeas() { var v = vi(); return v && Array.isArray(v.ideas) ? v.ideas : []; }
+  function viIdea(id) { return viIdeas().filter(function (x) { return x.id === id; })[0] || null; }
+  function viPickedIds() { var v = vi(), p = v && v.picked; return p && Array.isArray(p.ids) ? p.ids.filter(function (id) { return !!viIdea(id); }) : []; }
+  function viDraft() { if (!Array.isArray(ui.viDraft)) ui.viDraft = viPickedIds().slice(); ui.viDraft = ui.viDraft.filter(function (id) { return !!viIdea(id); }); return ui.viDraft; }
+  function paintViCount() {
+    var n = viDraft().length;
+    [].slice.call(document.querySelectorAll('.vi-count')).forEach(function (e) { e.textContent = n ? n + ' picked' : 'Nothing picked yet'; });
+    [].slice.call(document.querySelectorAll('[data-act=viConfirm]')).forEach(function (b) { b.textContent = n ? 'Confirm picks (' + n + ')' : 'Confirm picks'; });
+  }
+  function viTags(x) {
+    var t = (x.use || []).map(function (u) { return '<span class="tag ' + (/Meta ad/.test(u) ? 'ok' : 'unk') + '">' + esc(u) + '</span>'; }).join('');
+    if (x.top3) t = '<span class="tag acc">Emma\'s top 3 so far</span>' + t;
+    if (!x.metaAd) t += '<span class="tag low">No paid ads (middle finger)</span>';
+    return t;
+  }
+  function viThreadHTML(id) {
+    var mine = D.chat.messages.filter(function (m) { return m.author !== 'grok' && m.context && m.context.kind === 'idea' && m.context.id === id; });
+    if (!mine.length) return '';
+    var ids = mine.map(function (m) { return m.id; });
+    var rows = D.chat.messages.filter(function (m) { return ids.indexOf(m.id) >= 0 || (m.author === 'grok' && m.replyTo && ids.indexOf(m.replyTo) >= 0); }).slice(-6);
+    return '<div class="vi-thread">' + rows.map(function (m) {
+      var g = m.author === 'grok';
+      return '<div class="vi-msg ' + (g ? 'g' : 'm') + '"><span class="small muted">' + (g ? 'Grok' : esc(m.by || 'You')) + ' · ' + esc(niceTime(m.time)) + (!g && D.chat.toGrok.indexOf(m.id) >= 0 ? ' · waiting on Grok' : '') + '</span><div>' + esc(m.text) + '</div></div>';
+    }).join('') + '</div>';
+  }
+  function viAskHTML(x) {
+    return '<form data-form="viAsk" data-id="' + esc(x.id) + '" class="vi-ask">' + viThreadHTML(x.id) +
+      '<label class="f"><span>Questions or changes for this one</span><textarea class="in" name="text" rows="2" enterkeyhint="send" placeholder="Like: can we do this one without the gift bag?" aria-label="Ask about ' + esc(x.title) + '"></textarea></label>' +
+      '<div class="btn-row"><button class="btn primary sm" type="submit">Send to Grok</button><span class="small muted">Enter sends. Grok knows it is about ' + esc(x.title) + '.</span></div></form>';
+  }
+  function viDetailHTML(x) {
+    function row(k, v) { return v ? '<div class="vi-row"><b>' + k + '</b><span>' + esc(v) + '</span></div>' : ''; }
+    return '<div class="vi-detail">' + row('Hook', x.hook) +
+      ((x.shots || []).length ? '<div class="vi-row"><b>Shots</b><ol class="vi-shots">' + x.shots.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' : '') +
+      row('On screen text', x.onScreen) + row('Light', x.light) + row('Angle', x.angle) + row('Set and props', x.set) +
+      row('Music', x.music) + row('Caption', x.caption) + row('Needs', x.needs) + '</div>';
+  }
+  function viHeadHTML(x, n) {
+    return '<div class="vi-title"><span class="vi-n">' + n + '</span><span>' + esc(x.title) + '</span></div>' +
+      '<div class="vi-meta small muted">' + esc(x.lamps || '') + ' · about ' + esc(x.time || '') + '</div>' +
+      '<div class="vi-tags">' + viTags(x) + '</div>' +
+      '<p class="vi-what">' + esc(x.what || '') + '</p>';
+  }
+  function viPickCardHTML(x, n, on) {
+    var fk = 'vi:' + x.id, open = !!(ui.fold && ui.fold[fk]);
+    return '<li class="vi-card' + (on ? ' on' : '') + '" id="vi-' + esc(x.id) + '"' + ctxAttrs('idea', x.id, x.title) + '>' +
+      '<label class="vi-pick"><input type="checkbox" class="cb vi-cb" data-change="viTick" data-id="' + esc(x.id) + '"' + (on ? ' checked' : '') + ' aria-label="Pick ' + esc(x.title) + '"><span class="vi-pick-l">' + (on ? 'Picked' : 'Pick this') + '</span></label>' +
+      viHeadHTML(x, n) +
+      '<details class="vi-more" data-fold="' + esc(fk) + '"' + (open ? ' open' : '') + '><summary>Shots, light, angle, set, music</summary>' + viDetailHTML(x) + viAskHTML(x) + '</details></li>';
+  }
+  function viChosenCardHTML(x, n) {
+    return '<li class="vi-card chosen" id="vi-' + esc(x.id) + '"' + ctxAttrs('idea', x.id, x.title) + '>' + viHeadHTML(x, n) + viDetailHTML(x) + viAskHTML(x) + '</li>';
+  }
+  function viTodayCardHTML() {
+    var all = viIdeas(); if (!all.length) return '';
+    var p = viPickedIds();
+    return '<div class="card vi-today"><div class="card-k">Video ideas</div>' +
+      (p.length ? '<p><b>Picked to film (' + p.length + '):</b> ' + esc(p.map(function (id) { return viIdea(id).title; }).join(', ')) + '</p>' : '<p>' + all.length + ' ideas to read through. Tick the ones you want to film and confirm.</p>') +
+      '<div class="btn-row"><a class="btn primary" href="#videos">' + (p.length ? 'Open the filming cards' : 'Pick the videos') + '</a></div></div>';
+  }
+  function pageVideos() {
+    var all = viIdeas(), v = vi();
+    var h = head('Video ideas', all.length ? all.length + ' ideas, real footage only' : '');
+    if (!all.length) return h + '<div class="card"><p>No video ideas here yet. Ask Grok in the chat for a list.</p></div>';
+    var picked = viPickedIds(), showAll = !picked.length || !!ui.viAll;
+    if (picked.length) {
+      var pk = v.picked || {};
+      h += '<div class="card vi-picked-head"><div class="card-k">Picked to film</div><p class="small muted">' + picked.length + ' picked' + (pk.by ? ' by ' + esc(pk.by) : '') + (pk.at ? ' · ' + esc(niceTime(pk.at)) : '') + '. Everything you need for each one is on its card.</p>' +
+        '<div class="btn-row"><button class="btn" type="button" data-act="viChange">Change picks</button></div></div>';
+      h += '<ol class="vi-list chosen-list" id="viChosen">' + picked.map(function (id, i) { return viChosenCardHTML(viIdea(id), i + 1); }).join('') + '</ol>';
+      h += '<div class="btn-row"><button class="btn" type="button" data-act="viAll" id="viAllBtn" aria-expanded="' + showAll + '">' + (showAll ? 'Hide the other ideas' : 'Show all ideas (' + all.length + ')') + '</button></div>';
+    } else {
+      h += '<div class="banner info">' + esc((v && v.note) || 'Tick the ones you want, then Confirm picks.') + ' Tap a card to see the shots. Each card has its own box for questions.</div>';
+    }
+    if (showAll) {
+      var dr = viDraft();
+      h += '<div id="viList" class="vi-form"><div class="vi-bar"><span class="vi-count">' + (dr.length ? dr.length + ' picked' : 'Nothing picked yet') + '</span><button class="btn primary" type="button" data-act="viConfirm">' + (dr.length ? 'Confirm picks (' + dr.length + ')' : 'Confirm picks') + '</button></div>' +
+        '<ol class="vi-list">' + all.map(function (x, i) { return viPickCardHTML(x, i + 1, dr.indexOf(x.id) >= 0); }).join('') + '</ol>' +
+        '<div class="btn-row"><button class="btn primary lg" type="button" data-act="viConfirm">' + (dr.length ? 'Confirm picks (' + dr.length + ')' : 'Confirm picks') + '</button></div></div>';
+    }
+    if (v && v.source) h += '<div class="source">Source: ' + esc(v.source) + '</div>';
+    return h;
+  }
+  function viConfirm() {
+    var v = vi(); if (!v) return;
+    var ids = viIdeas().map(function (x) { return x.id; }).filter(function (id) { return viDraft().indexOf(id) >= 0; });
+    if (!ids.length) { toast('Tick at least one idea first'); return; }
+    var before = viPickedIds();
+    v.picked = { ids: ids, at: nowStamp(), by: who() };
+    ui.viAll = false; ui.viDraft = null; saveUI();
+    var titles = ids.map(function (id) { return viIdea(id).title; });
+    if (before.join('|') !== ids.join('|')) {
+      var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: 'Picked to film: ' + titles.join(', '), page: 'videos', context: { kind: 'videoPicks', id: 'picks', title: 'Video picks', ids: ids, page: 'videos', at: nowStamp() } };
+      D.chat.messages.push(m); D.chat.toGrok.push(m.id); save(); pingGrok(m, 'videos');
+    } else save();
+    render(); window.scrollTo(0, 0); toast('Picks saved. ' + ids.length + ' to film.');
+  }
+  function viAsk(form, fd) {
+    var id = form.getAttribute('data-id'), x = viIdea(id), text = (fd.text || '').trim();
+    if (!x || !text) return;
+    var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: text, page: 'videos', context: { kind: 'idea', id: x.id, title: x.title, detail: x.lamps || '', page: 'videos', at: nowStamp() } };
+    D.chat.messages.push(m); D.chat.toGrok.push(m.id);
+    ui.lastCtx = { kind: 'idea', id: x.id, title: x.title, page: 'videos', at: nowStamp() }; saveUI();
+    var ta = form.querySelector('textarea'); if (ta) { ta.value = ''; ta.blur(); }
+    save(); render(true); toast('Sent. Grok answers on this card and in Chat.'); pingGrok(m, 'videos');
+  }
+
   /* ---------- 9 Chat ---------- */
   function pageChat() {
     var h = head('Chat with Grok', 'Leave a note. Grok reads it and answers here.');
@@ -2232,7 +2358,7 @@
     var m = D.chat.messages;
     h += '<div class="chat-tools"><button class="btn" type="button" data-act="refreshNow" id="chatRefresh">' + refreshLabel() + '</button><span class="small muted" id="chatRefreshNote" role="status">' + esc(refreshNote) + '</span></div>';
     h += '<div class="thread" id="thread">' + chatThreadHTML() + '</div>';
-    h += '<form data-form="chatSend" class="card"><label class="f"><span>Message to Grok (sending as ' + esc(who()) + ')</span><textarea class="in" name="text" required placeholder="Like: I used 2 rolls of tape, fix the count. Or: what should I film tomorrow?"></textarea></label><div class="btn-row"><button class="btn primary" type="submit">Send</button>' +
+    h += '<form data-form="chatSend" class="card">' + ctxChipHTML() + '<label class="f"><span>Message to Grok (sending as ' + esc(who()) + ')</span><textarea class="in" name="text" required placeholder="Like: I used 2 rolls of tape, fix the count. Or: what should I film tomorrow?"></textarea></label><div class="btn-row"><button class="btn primary" type="submit">Send</button>' +
       '<button class="btn" type="button" data-act="refreshNow">' + refreshLabel() + '</button>' +
       (D.chat.toGrok.length ? '<button class="btn" type="button" data-act="copyUnanswered">Copy unanswered for Grok (' + D.chat.toGrok.length + ')</button>' : '') + '</div></form>';
     return h;
@@ -2306,6 +2432,10 @@
         var li = el.closest('.task'); if (li) { li.classList.toggle('open', isOpen(k)); el.setAttribute('aria-expanded', isOpen(k) ? 'true' : 'false'); }
         break;
       case 'lowEnergy': ui.lowEnergy = !ui.lowEnergy; saveUI(); rerender(); break;
+      case 'viAll': ui.viAll = !ui.viAll; if (ui.viAll) ui.viDraft = viPickedIds().slice(); saveUI(); rerender(); break;
+      case 'viChange': ui.viAll = true; ui.viDraft = viPickedIds().slice(); saveUI(); render(true); var vl = $('#viList'); if (vl) vl.scrollIntoView({ block: 'start' }); break;
+      case 'viConfirm': viConfirm(); break;
+      case 'ctxClear': ui.lastCtx = null; saveUI(); [].slice.call(document.querySelectorAll('.ctx-chip')).forEach(function (c) { c.remove(); }); break;
       case 'askOpen': $('#askPanel').hidden = false; renderAsk(); setTimeout(function () { var t2 = $('#askText'); if (t2) t2.focus(); }, 30); break;
       case 'askClose': $('#askPanel').hidden = true; if (askRec) askRec.stop(); break;
       case 'askMic': askMic(); break;
@@ -2505,6 +2635,10 @@
         if (pk.steps.every(function (q) { return q.done; }) && !pk.done) { pk.done = true; pk.doneAt = nowStamp(); pk.doneBy = who(); toast('All picked, task ticked'); }
         else if (!pk.steps.every(function (q) { return q.done; }) && pk.done && !picked) { pk.done = false; pk.doneAt = null; pk.doneBy = null; }
         save(); rerender(); toast(picked ? 'Saved' : 'Choose one to finish this'); break;
+      case 'viTick':
+        var dr = viDraft(), vid = el.getAttribute('data-id'), at = dr.indexOf(vid);
+        if (el.checked && at < 0) dr.push(vid); if (!el.checked && at >= 0) dr.splice(at, 1);
+        saveUI(); paintViCount(); var card = el.closest('.vi-card'); if (card) card.classList.toggle('on', el.checked); break;
       case 'stepNote':
         var nt = findTask('today', id), nst = nt && nt.steps && nt.steps[+el.getAttribute('data-i')];
         if (!nst || !nst.noteBox) break;
@@ -2641,12 +2775,15 @@
       case 'askSend':
         var actx = askContext();
         var am = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text, page: actx.page, pageTitle: actx.title };
+        var actxF = sendCtx(); if (actxF) am.context = actxF;
         D.chat.messages.push(am); D.chat.toGrok.push(am.id); $('#askText').value = ''; save(); renderAsk(); toast('Sent to Grok');
         pingGrok(am, actx.page);
         break;
+      case 'viAsk': viAsk(form, fd); break;
       case 'chatSend':
         if (!fd.text) return;
         var m = { id: uid('msg'), author: 'mike', by: who(), time: nowStamp(), text: fd.text };
+        var mctx = sendCtx(); if (mctx) m.context = mctx;
         D.chat.messages.push(m); D.chat.toGrok.push(m.id); save(); render(); toast('Sent. Grok answers here.'); pingGrok(m, 'chat'); break;
     }
   });
@@ -2681,6 +2818,22 @@
     };
     r.readAsText(file);
   }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    var tg = e.target;
+    if (tg && tg.classList && tg.classList.contains('vi-cb')) { e.preventDefault(); viConfirm(); return; }
+    if (tg && tg.tagName === 'TEXTAREA' && !e.shiftKey && tg.closest && tg.closest('form[data-form=viAsk]')) { e.preventDefault(); var f = tg.closest('form'); if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); }
+  });
+  // Remember what she last tapped or typed in (a task or a video idea), so a chat message says what it is about.
+  function noteCtx(ev) {
+    var el = ev.target && ev.target.closest && ev.target.closest('[data-ctx-kind]'); if (!el) return;
+    if (ev.target.closest('[data-act=ctxClear]')) return;
+    var c = { kind: el.getAttribute('data-ctx-kind'), id: el.getAttribute('data-ctx-id'), title: el.getAttribute('data-ctx-title'), page: route().page, at: nowStamp() };
+    if (ui.lastCtx && ui.lastCtx.kind === c.kind && ui.lastCtx.id === c.id) { ui.lastCtx.at = c.at; saveUI(); return; }
+    ui.lastCtx = c; saveUI();
+  }
+  document.addEventListener('focusin', noteCtx, true);
+  document.addEventListener('click', noteCtx, true);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('#lightbox').classList.remove('show'); document.body.classList.remove('menu-open'); } });
 
   window.__ASW = { get data() { return D; }, save: function () { save(); }, get ui() { return ui; }, render: render, pirateCSV: pirateCSV, csvProblems: csvProblems, lowItems: lowItems, merge3: merge3, unitPassed: unitPassed, checkBackup: checkBackup, addBusinessDays: typeof addBusinessDays === 'function' ? addBusinessDays : null, isServer: function () { return serverMode; }, isCloud: function () { return cloudMode; }, get syncState() { return syncState; }, debug: function () { return { pushing: pushing, pushAgain: pushAgain, saveTimer: !!saveTimer, baseTag: baseTag, syncState: syncState, cloud: cloudMode, stats: stats, hidden: document.hidden, vis: document.visibilityState, focus: document.hasFocus() }; } };
