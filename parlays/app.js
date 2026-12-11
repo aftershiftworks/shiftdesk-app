@@ -204,63 +204,61 @@ function resolvePlayer(pick, games) {
   return null;
 }
 
-// Find athlete in box score
+// Normalize name for matching (remove accents, special chars)
+function normalizeName(name) {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '') // Remove accents
+    .replace(/[^a-z]/g, '');
+}
+
+// Find athlete in box score by name matching
 function findAthlete(boxScore, playerName, teamSide, sport, statName) {
   if (!boxScore || !boxScore.boxscore || !boxScore.boxscore.players) return null;
   
-  const playerNameNormalized = playerName.toLowerCase().replace(/[^a-z]/g, '');
+  const playerNorm = normalizeName(playerName);
   const statConfig = STAT_MAP[statName];
   
-  // Try to find in specified team side first
+  // Search both teams
   for (const teamData of boxScore.boxscore.players) {
-    if (teamSide && teamData.team.homeAway !== teamSide) continue;
-    
-    for (const stat of teamData.statistics || []) {
-      // For NFL, check if we're in the right stat group (passing, rushing, receiving)
+    for (const statGroup of teamData.statistics || []) {
+      // For NFL, check if we're in the right stat group
       if (statConfig && statConfig.group) {
-        const statLabel = stat.type || stat.name || '';
-        if (!statLabel.toLowerCase().includes(statConfig.group)) continue;
+        const groupName = (statGroup.type || statGroup.name || '').toLowerCase();
+        if (!groupName.includes(statConfig.group)) continue;
       }
       
-      for (const athlete of stat.athletes || []) {
-        const athleteNameNormalized = athlete.athlete.displayName.toLowerCase().replace(/[^a-z]/g, '');
-        if (athleteNameNormalized === playerNameNormalized || 
-            athleteNameNormalized.includes(playerNameNormalized) ||
-            playerNameNormalized.includes(athleteNameNormalized)) {
-          return {
-            athleteId: athlete.athlete.id,
-            athlete: athlete.athlete,
-            stats: stat.stats,
-            teamSide: teamData.team.homeAway
-          };
-        }
-      }
-    }
-  }
-  
-  // If not found and teamSide was specified, try the other team (player might have been traded)
-  if (teamSide) {
-    for (const teamData of boxScore.boxscore.players) {
-      if (teamData.team.homeAway === teamSide) continue;
-      
-      for (const stat of teamData.statistics || []) {
-        if (statConfig && statConfig.group) {
-          const statLabel = stat.type || stat.name || '';
-          if (!statLabel.toLowerCase().includes(statConfig.group)) continue;
-        }
+      for (const athleteEntry of statGroup.athletes || []) {
+        const athleteNorm = normalizeName(athleteEntry.athlete.displayName);
         
-        for (const athlete of stat.athletes || []) {
-          const athleteNameNormalized = athlete.athlete.displayName.toLowerCase().replace(/[^a-z]/g, '');
-          if (athleteNameNormalized === playerNameNormalized || 
-              athleteNameNormalized.includes(playerNameNormalized) ||
-              playerNameNormalized.includes(athleteNameNormalized)) {
-            return {
-              athleteId: athlete.athlete.id,
-              athlete: athlete.athlete,
-              stats: stat.stats,
-              teamSide: teamData.team.homeAway
-            };
-          }
+        // Match if normalized names match or one contains the other
+        if (athleteNorm === playerNorm || 
+            athleteNorm.includes(playerNorm) ||
+            playerNorm.includes(athleteNorm)) {
+          
+          // Build stats map from labels and values
+          const labels = statGroup.labels || [];
+          const names = statGroup.names || [];
+          const descriptions = statGroup.descriptions || [];
+          const stats = athleteEntry.stats || [];
+          
+          const statsMap = {};
+          labels.forEach((label, i) => {
+            if (stats[i] !== undefined) {
+              statsMap[label] = stats[i];
+              if (names[i]) statsMap[names[i]] = stats[i];
+              if (descriptions[i]) statsMap[descriptions[i]] = stats[i];
+            }
+          });
+          
+          return {
+            athleteId: athleteEntry.athlete.id,
+            athlete: athleteEntry.athlete,
+            stats: statsMap,
+            teamSide: teamData.team.homeAway,
+            headshot: athleteEntry.athlete.headshot?.href
+          };
         }
       }
     }
@@ -269,29 +267,34 @@ function findAthlete(boxScore, playerName, teamSide, sport, statName) {
   return null;
 }
 
-// Extract stat value from box score stats
+// Extract stat value from box score stats map
 function extractStatValue(stats, statConfig) {
   if (!stats || !statConfig) return null;
   
   let total = 0;
   let found = false;
   
+  // Try each possible key
   for (const key of statConfig.combos) {
     let rawValue = stats[key];
     
     if (rawValue !== undefined && rawValue !== null && rawValue !== '') {
       // Handle made/attempted parsing (e.g., "2-5" for 3PT or FT)
       if (statConfig.parse === 'made' && typeof rawValue === 'string' && rawValue.includes('-')) {
-        const made = parseInt(rawValue.split('-')[0]);
+        const parts = rawValue.split('-');
+        const made = parseInt(parts[0]);
         if (!isNaN(made)) {
           total += made;
           found = true;
+          break; // Found it
         }
       } else if (statConfig.parse === 'attempted' && typeof rawValue === 'string' && rawValue.includes('-')) {
-        const attempted = parseInt(rawValue.split('-')[1]);
+        const parts = rawValue.split('-');
+        const attempted = parseInt(parts[1]);
         if (!isNaN(attempted)) {
           total += attempted;
           found = true;
+          break;
         }
       } else {
         const value = parseFloat(rawValue);
@@ -385,32 +388,52 @@ function calculatePickStatus(pick, game, boxScore) {
   return { status: 'live', value: null, game };
 }
 
-// Calculate pace projection
+// Calculate pace projection (expected final value)
 function calculatePace(currentValue, competition, pick) {
+  if (currentValue === 0 || currentValue === null) return 0;
+  
   const clock = competition.status.displayClock;
   const period = competition.status.period;
   
-  // Simple estimation: scale by time played
   let minutesPlayed = 0;
-  let totalMinutes = 48; // Default NBA
+  let totalMinutes = 48;
+  let expectedPlayerMinutes = 34; // Expected for a starter
   
   if (pick.sport === 'nfl') {
+    // NFL: 60 minutes, most players play majority of snaps
     totalMinutes = 60;
     minutesPlayed = (period - 1) * 15 + (15 - parseClockMinutes(clock));
+    expectedPlayerMinutes = 55; // Most starters play most of game
   } else if (pick.sport === 'nhl') {
+    // NHL: 60 minutes, but players rotate shifts
     totalMinutes = 60;
     minutesPlayed = (period - 1) * 20 + (20 - parseClockMinutes(clock));
+    expectedPlayerMinutes = 20; // Forwards ~18-22 min, top players ~22-25
+  } else if (pick.sport === 'cbb') {
+    // College basketball: 40 minutes
+    totalMinutes = 40;
+    minutesPlayed = (period - 1) * 20 + (20 - parseClockMinutes(clock));
+    expectedPlayerMinutes = 32;
   } else {
-    // Basketball
-    totalMinutes = pick.sport === 'cbb' ? 40 : 48;
-    minutesPlayed = (period - 1) * (totalMinutes / 4) + (totalMinutes / 4 - parseClockMinutes(clock));
+    // NBA: 48 minutes
+    totalMinutes = 48;
+    minutesPlayed = (period - 1) * 12 + (12 - parseClockMinutes(clock));
+    expectedPlayerMinutes = 34;
   }
   
-  if (minutesPlayed <= 0) return currentValue;
+  if (minutesPlayed <= 0.1) return currentValue;
   
+  // Per-minute rate
   const perMinute = currentValue / minutesPlayed;
-  const expectedMinutes = Math.min(totalMinutes, minutesPlayed + (totalMinutes - minutesPlayed) * 0.75);
-  return perMinute * expectedMinutes;
+  
+  // Remaining expected minutes
+  const gameMinutesRemaining = totalMinutes - minutesPlayed;
+  const playerMinutesRemaining = Math.max(0, expectedPlayerMinutes - minutesPlayed);
+  
+  // Conservative: assume 70% of remaining expected minutes
+  const projectedAdditional = perMinute * playerMinutesRemaining * 0.7;
+  
+  return currentValue + projectedAdditional;
 }
 
 // Parse clock to minutes
@@ -423,31 +446,49 @@ function parseClockMinutes(clock) {
   return 0;
 }
 
-// Calculate hit probability (simple model)
-function calculateHitProbability(pick, currentValue, pace) {
+// Calculate hit probability with pace model
+function calculateHitProbability(pick, currentValue, pace, competition, status) {
+  const target = pick.line;
+  const isMore = pick.direction === 'more';
+  
+  // Already hit or dead
+  if (status === 'hit') return 100;
+  if (status === 'dead' || status === 'dnp') return 0;
+  
+  // Pre-game
   if (!currentValue && currentValue !== 0) {
     return pick.pregame_hit_pct || (pick.line_type === 'goblin' ? 60 : 50);
   }
   
-  const target = pick.line;
-  const isMore = pick.direction === 'more';
-  
+  // Already achieved
   if ((isMore && currentValue > target) || (!isMore && currentValue < target)) {
-    return 95;
+    return 98;
   }
   
-  if (pace !== undefined) {
-    const gap = isMore ? (target - pace) : (pace - target);
-    const pctToTarget = pace > 0 ? (Math.abs(gap) / pace) * 100 : 50;
+  // Use pace projection if available
+  if (pace !== undefined && pace !== null && competition) {
+    const projected = pace;
+    const gap = isMore ? (projected - target) : (target - projected);
     
-    if (gap < 0) {
-      return 90 - Math.min(pctToTarget, 40);
+    // Simple probability model based on gap
+    if (gap > 0) {
+      // Projected to clear by gap
+      const margin = gap / target;
+      return Math.min(95, 70 + margin * 100);
     } else {
-      return 50 - Math.min(pctToTarget, 40);
+      // Projected to miss by gap
+      const shortfall = Math.abs(gap) / target;
+      return Math.max(5, 50 - shortfall * 100);
     }
   }
   
-  return 50;
+  // Fallback: compare current to target
+  const progress = currentValue / target;
+  if (isMore) {
+    return Math.min(95, Math.max(10, progress * 100));
+  } else {
+    return Math.min(95, Math.max(10, (1 - progress) * 100));
+  }
 }
 
 // Calculate card cash probability
@@ -527,9 +568,15 @@ async function updateData() {
       const computed = calculatePickStatus(pick, pick.game, boxScore);
       pick.computed = computed;
       
-      if (computed.value !== null && computed.value !== undefined) {
-        pick.computed.hitProb = calculateHitProbability(pick, computed.value, computed.pace);
-      }
+      // Calculate hit probability
+      const competition = pick.game?.competitions?.[0];
+      pick.computed.hitProb = calculateHitProbability(
+        pick, 
+        computed.value, 
+        computed.pace,
+        competition,
+        computed.status
+      );
     });
     
     // Calculate card statuses
@@ -548,7 +595,7 @@ async function updateData() {
         cashProb: calculateCardCashProbability(cardPicks)
       };
       
-      if (dead > 0) {
+      if (dead > 0 && card.play_type === 'Power') {
         card.computed.overallStatus = 'busted';
       } else if (remaining === 0 && hit === cardPicks.length) {
         card.computed.overallStatus = 'cashed';
@@ -556,6 +603,19 @@ async function updateData() {
         card.computed.overallStatus = 'alive';
       }
     });
+    
+    // Console table for debugging
+    const pickTable = picks.map(p => ({
+      player: p.player,
+      stat: p.stat,
+      line: p.line,
+      dir: p.direction,
+      current: p.computed.value !== null ? p.computed.value.toFixed(1) : '—',
+      status: p.computed.status,
+      hitProb: p.computed.hitProb ? p.computed.hitProb.toFixed(0) + '%' : '—',
+      game: p.game ? `${p.game.shortName} (${p.game.competitions[0].status.type.state})` : 'No game'
+    }));
+    console.table(pickTable);
     
     state.cards = cards;
     state.picks = picks;
@@ -874,11 +934,15 @@ function renderPick(pick) {
   if (status === 'hit') pickClasses.push('hit');
   if (status === 'dead' || status === 'dnp') pickClasses.push('dead');
   
-  // Headshot URL
+  // Headshot URL - use from box score or fallback
   const sportKey = { nba: 'nba', nfl: 'nfl', nhl: 'nhl', cbb: 'mens-college-basketball', cfb: 'college-football' };
-  const headshotUrl = computed.athleteId 
-    ? `https://a.espncdn.com/i/headshots/${sportKey[pick.sport] || 'nba'}/players/full/${computed.athleteId}.png`
-    : '';
+  let headshotUrl = computed.headshot || '';
+  if (!headshotUrl && computed.athleteId) {
+    headshotUrl = `https://a.espncdn.com/i/headshots/${sportKey[pick.sport] || 'nba'}/players/full/${computed.athleteId}.png`;
+  }
+  
+  // Get initials for fallback
+  const initials = pick.player.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
   
   // Progress calculation
   const progressPct = value !== null && value !== undefined 
@@ -889,7 +953,7 @@ function renderPick(pick) {
   
   const progressClass = status === 'hit' ? 'hit' : status === 'dead' ? 'dead' : status === 'on_pace' ? 'on-pace' : 'behind';
   
-  // Game strip
+  // Game strip with team logos
   let gameStrip = '';
   if (game) {
     const competition = game.competitions[0];
@@ -925,14 +989,33 @@ function renderPick(pick) {
   
   const hitProb = computed.hitProb || (pick.pregame_hit_pct || 50);
   
-  // Team display
-  const teamDisplay = pick.team ? `${pick.team} vs ${pick.opponent || ''}` : (pick.opponent || 'TBD');
+  // Team display with logos
+  let teamDisplay = '';
+  if (game) {
+    const competition = game.competitions[0];
+    const homeTeam = competition.competitors.find(c => c.homeAway === 'home');
+    const awayTeam = competition.competitors.find(c => c.homeAway === 'away');
+    
+    // Figure out which team is the player's
+    let playerTeamLogo = '';
+    if (computed.teamSide === 'home') {
+      playerTeamLogo = homeTeam.team.logo;
+      teamDisplay = `<img class="team-logo" src="${playerTeamLogo}" alt="${homeTeam.team.abbreviation}"> ${homeTeam.team.abbreviation} vs ${awayTeam.team.abbreviation}`;
+    } else if (computed.teamSide === 'away') {
+      playerTeamLogo = awayTeam.team.logo;
+      teamDisplay = `<img class="team-logo" src="${playerTeamLogo}" alt="${awayTeam.team.abbreviation}"> ${awayTeam.team.abbreviation} vs ${homeTeam.team.abbreviation}`;
+    } else {
+      teamDisplay = `${pick.team || awayTeam.team.abbreviation} vs ${pick.opponent || homeTeam.team.abbreviation}`;
+    }
+  } else {
+    teamDisplay = pick.team ? `${pick.team} vs ${pick.opponent || ''}` : (pick.opponent || 'TBD');
+  }
   
   return `
     <div class="${pickClasses.join(' ')}" data-pick-id="${pick.id}">
       <div class="pick-header">
         <div class="player-avatar">
-          ${headshotUrl ? `<img src="${headshotUrl}" alt="${pick.player}" onerror="this.style.opacity='0.3'">` : ''}
+          ${headshotUrl ? `<img src="${headshotUrl}" alt="${pick.player}" onerror="this.onerror=null; this.style.display='none'; this.parentElement.innerHTML='${initials}'">` : `<span style="font-size:20px;font-weight:600">${initials}</span>`}
         </div>
         <div class="player-info">
           <div class="player-name">${pick.player}</div>
