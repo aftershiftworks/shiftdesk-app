@@ -57,7 +57,7 @@ let state = {
   bestPlays: [],
   games: {},
   boxScores: {},
-  activeTab: 'today',
+  activeTab: 'live',
   lastPoll: null,
   pollTimer: null,
   isHidden: false,
@@ -657,6 +657,23 @@ async function updateData() {
         competition,
         computed.status
       );
+      
+      // Auto-set result when game finishes (only if unlocked and has ESPN coverage)
+      if (state.pinUnlocked && pick.espn_event_id && computed.status === 'hit' || computed.status === 'dead') {
+        const gameStatus = pick.game?.competitions?.[0]?.status?.type?.name;
+        if (gameStatus && gameStatus.includes('FINAL')) {
+          // Check if result hasn't been set yet
+          if (!pick.result || pick.result === null) {
+            // Auto-set the result
+            const pin = getStoredPin();
+            if (pin && computed.value !== null) {
+              setResult(pin, pick.id, computed.status, computed.value).catch(err => {
+                console.error('Error auto-setting result:', err);
+              });
+            }
+          }
+        }
+      }
     });
     
     // Calculate card statuses
@@ -1006,6 +1023,13 @@ function render() {
     return;
   }
   
+  // Render based on active tab
+  if (state.activeTab === 'history') {
+    renderHistoryView();
+    return;
+  }
+  
+  // Live view (today's cards)
   const totalStake = state.cards.reduce((sum, card) => sum + (card.stake || 0), 0);
   const totalPayout = state.cards.reduce((sum, card) => sum + (card.to_win || 0), 0);
   const aliveCards = state.cards.filter(card => card.computed.overallStatus === 'alive').length;
@@ -1016,6 +1040,17 @@ function render() {
     const bLive = b.computed.overallStatus === 'alive' ? 1 : 0;
     return bLive - aLive;
   });
+  
+  // Last updated indicator
+  let lastUpdatedText = '';
+  if (state.lastPoll) {
+    const secondsAgo = Math.floor((new Date() - state.lastPoll) / 1000);
+    if (secondsAgo < 60) {
+      lastUpdatedText = `${secondsAgo}s ago`;
+    } else {
+      lastUpdatedText = `${Math.floor(secondsAgo / 60)}m ago`;
+    }
+  }
   
   app.innerHTML = `
     ${state.isEditMode ? '<button class="btn-add-card-floating" onclick="openCardForm()">+ Add Card</button>' : ''}
@@ -1031,8 +1066,17 @@ function render() {
             ? '<button class="btn btn-secondary" onclick="lockEditMode()">🔒 Lock</button>'
             : '<button class="btn btn-secondary" onclick="openEditMode()">Edit</button>'
           }
+          <button class="btn btn-secondary" onclick="openSettings()">⚙️</button>
         </div>
       </div>
+      
+      <div class="tabs">
+        <button class="tab ${state.activeTab === 'live' ? 'active' : ''}" onclick="switchTab('live')">Live</button>
+        <button class="tab ${state.activeTab === 'history' ? 'active' : ''}" onclick="switchTab('history')">History</button>
+      </div>
+      
+      ${lastUpdatedText ? `<div class="last-updated">Last updated ${lastUpdatedText}</div>` : ''}
+      
       <div class="hero-stats">
         <div class="hero-stat">
           <div class="hero-stat-label">At Risk</div>
@@ -1113,22 +1157,135 @@ function checkForChanges() {
 
 // Render best plays
 function renderBestPlays() {
-  if (state.bestPlays.length === 0) return '';
+  // Check for demo mode
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.has('demo') && urlParams.get('demo') === 'bestplays') {
+    return renderBestPlaysDemo();
+  }
+  
+  if (state.bestPlays.length === 0) {
+    return renderBestPlaysEmpty();
+  }
   
   return `
-    <h2>Best Plays</h2>
-    ${state.bestPlays.map(play => `
-      <div class="best-play ${play.verdict === 'PLAY THIS NOW' ? 'play-now' : play.verdict === 'SKIP' ? 'skip' : ''}">
-        <span class="best-play-verdict verdict-${play.verdict.toLowerCase().replace(/ /g, '-')}">${play.verdict}</span>
-        <div class="best-play-headline">${play.headline}</div>
-        <div class="best-play-summary">${play.summary}</div>
-        <div class="best-play-stats">
-          <span><strong>${play.multiplier}x</strong> multiplier</span>
-          <span><strong>${play.combined_hit_pct}%</strong> hit rate</span>
-          <span><strong>${play.break_even_pct}%</strong> break-even</span>
+    <div class="best-plays-section">
+      <div class="section-header">
+        <h2 class="section-title">Next Best Picks</h2>
+      </div>
+      ${state.bestPlays.map((play, i) => renderBestPlay(play, i)).join('')}
+    </div>
+  `;
+}
+
+function renderBestPlaysEmpty() {
+  const now = new Date();
+  const chicagoTime = new Date(now.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
+  const hour = chicagoTime.getHours();
+  
+  // Next scan times: 6, 8, 10 AM, 12, 2, 4, 5 PM CT
+  const scanTimes = [6, 8, 10, 12, 14, 16, 17];
+  let nextScan = scanTimes.find(h => h > hour);
+  if (!nextScan) nextScan = scanTimes[0]; // Tomorrow
+  
+  const period = nextScan < 12 ? 'AM' : 'PM';
+  const displayHour = nextScan > 12 ? nextScan - 12 : nextScan;
+  
+  return `
+    <div class="best-plays-section">
+      <div class="section-header">
+        <h2 class="section-title">Next Best Picks</h2>
+      </div>
+      <div class="best-plays-empty">
+        <p>Next scan at ${displayHour}${period === 'PM' && displayHour !== 12 ? '' : ''}${period === 'AM' && displayHour !== 12 ? '' : ''} ${displayHour}:00 ${period} CT</p>
+      </div>
+    </div>
+  `;
+}
+
+function renderBestPlay(play, index) {
+  const verdictClasses = {
+    'PLAY THIS NOW': 'play-now',
+    'PLAY': 'play',
+    'LEAN': 'lean',
+    'SKIP': 'skip'
+  };
+  
+  const verdictClass = verdictClasses[play.verdict] || 'lean';
+  const hasEdge = play.combined_hit_pct > play.break_even_pct;
+  const edgeText = hasEdge ? 'You have the edge' : 'Bad bet';
+  
+  const picks = play.picks || [];
+  
+  return `
+    <div class="best-play ${verdictClass}">
+      <div class="best-play-header">
+        <span class="verdict-badge verdict-${verdictClass}">${play.verdict}</span>
+        ${state.isEditMode ? `<button class="btn-copy-play" onclick="copyBestPlay(${index})">Copy to my cards</button>` : ''}
+      </div>
+      
+      <h3 class="best-play-headline">${play.headline}</h3>
+      <p class="best-play-summary">${play.summary}</p>
+      
+      <div class="best-play-meta">
+        <span class="meta-item"><strong>${play.multiplier}x</strong> multiplier</span>
+        <span class="meta-divider">·</span>
+        <span class="meta-item edge-${hasEdge ? 'positive' : 'negative'}">${edgeText}</span>
+      </div>
+      
+      <div class="edge-bar">
+        <div class="edge-bar-fill" style="width: ${Math.min(play.combined_hit_pct, 100)}%">
+          <span class="edge-label">Hit ${play.combined_hit_pct}%</span>
+        </div>
+        <div class="edge-marker" style="left: ${play.break_even_pct}%">
+          <span class="edge-marker-label">Break-even ${play.break_even_pct}%</span>
         </div>
       </div>
-    `).join('')}
+      
+      <div class="best-play-picks">
+        ${picks.map(pick => `
+          <div class="best-play-pick">
+            <div class="pick-player-line">
+              <span class="pick-player-name">${pick.player}</span>
+              <span class="pick-matchup">${pick.team} vs ${pick.opponent}</span>
+            </div>
+            <div class="pick-prop-line">
+              <span class="pick-stat">${pick.stat}</span>
+              <span class="pick-direction ${pick.direction}">${pick.direction === 'more' ? 'O' : 'U'} ${pick.line}</span>
+              ${pick.line_type && pick.line_type !== 'standard' ? `<span class="pick-badge ${pick.line_type}">${pick.line_type}</span>` : ''}
+            </div>
+            ${pick.note ? `<div class="pick-note">${pick.note}</div>` : ''}
+            ${pick.hit_pct ? `<div class="pick-hit-pct">${pick.hit_pct}% hit chance</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderBestPlaysDemo() {
+  // Demo fixture for screenshot
+  const demoPlays = [
+    {
+      verdict: 'PLAY THIS NOW',
+      headline: '5-Leg NBA Power Play',
+      summary: 'Elite shooters with favorable matchups against weak perimeter defenses. All five have hit this line in 70%+ of recent games.',
+      multiplier: 12.5,
+      combined_hit_pct: 68,
+      break_even_pct: 55,
+      picks: [
+        { sport: 'nba', player: 'Stephen Curry', team: 'GSW', opponent: 'POR', stat: 'Points', line: 27.5, direction: 'more', line_type: 'standard', hit_pct: 72 },
+        { sport: 'nba', player: 'Luka Dončić', team: 'DAL', opponent: 'HOU', stat: 'Pts+Rebs+Asts', line: 45.5, direction: 'more', line_type: 'standard', hit_pct: 68 }
+      ]
+    }
+  ];
+  
+  return `
+    <div class="best-plays-section">
+      <div class="section-header">
+        <h2 class="section-title">Next Best Picks</h2>
+      </div>
+      ${demoPlays.map((play, i) => renderBestPlay(play, i)).join('')}
+    </div>
   `;
 }
 
@@ -1751,6 +1908,153 @@ window.setPickResult = async function(pickId, result) {
   } catch (error) {
     alert('Error setting result: ' + error.message);
   }
+};
+
+window.copyBestPlay = function(index) {
+  const play = state.bestPlays[index];
+  if (!play) return;
+  
+  // Pre-fill the card form with best play data
+  state.editingCard = {
+    label: play.headline,
+    play_type: 'Power',
+    stake: '',
+    multiplier: play.multiplier,
+    to_win: '',
+    picks: play.picks.map(p => ({
+      sport: p.sport || 'nba',
+      player: p.player,
+      stat: p.stat,
+      line: p.line,
+      direction: p.direction,
+      line_type: p.line_type || 'standard',
+      game_start: p.game_start || null
+    }))
+  };
+  
+  render();
+};
+
+window.switchTab = function(tab) {
+  state.activeTab = tab;
+  if (tab === 'history') {
+    loadHistoryData();
+  } else {
+    render();
+  }
+};
+
+async function loadHistoryData() {
+  try {
+    // For now, just render with current state
+    // In a full implementation, would fetch past slate dates
+    render();
+  } catch (error) {
+    console.error('Error loading history:', error);
+    render();
+  }
+}
+
+function renderHistoryView() {
+  const app = document.getElementById('app');
+  
+  // Calculate profit for today's cards
+  const cashedCards = state.cards.filter(c => c.computed?.overallStatus === 'cashed');
+  const bustedCards = state.cards.filter(c => c.computed?.overallStatus === 'busted');
+  
+  const totalWon = cashedCards.reduce((sum, c) => sum + (c.to_win || 0), 0);
+  const totalLost = bustedCards.reduce((sum, c) => sum + (c.stake || 0), 0);
+  const profit = totalWon - totalLost;
+  
+  app.innerHTML = `
+    <div class="hero">
+      <div class="hero-header">
+        <div>
+          <div class="hero-title">Parlay Live</div>
+          <div class="hero-subtitle">History</div>
+        </div>
+        <div class="hero-actions">
+          ${state.isEditMode 
+            ? '<button class="btn btn-secondary" onclick="lockEditMode()">🔒 Lock</button>'
+            : '<button class="btn btn-secondary" onclick="openEditMode()">Edit</button>'
+          }
+          <button class="btn btn-secondary" onclick="openSettings()">⚙️</button>
+        </div>
+      </div>
+      
+      <div class="tabs">
+        <button class="tab" onclick="switchTab('live')">Live</button>
+        <button class="tab active" onclick="switchTab('history')">History</button>
+      </div>
+      
+      <div class="profit-summary ${profit >= 0 ? 'profit-positive' : 'profit-negative'}">
+        <span class="profit-label">Running Profit</span>
+        <span class="profit-value">${formatCurrency(profit)}</span>
+      </div>
+    </div>
+    
+    <div class="history-section">
+      <h3 class="section-title">${getTodaySlateDate()}</h3>
+      
+      ${state.cards.length === 0 ? '<div class="empty"><p>No cards for today</p></div>' : ''}
+      
+      ${state.cards.map(card => {
+        const status = card.computed?.overallStatus || 'alive';
+        const statusLabel = status === 'cashed' ? 'Cashed' : status === 'busted' ? 'Busted' : 'Pending';
+        const profitChange = status === 'cashed' ? (card.to_win || 0) : status === 'busted' ? -(card.stake || 0) : 0;
+        
+        return `
+          <div class="history-card">
+            <div class="history-card-header">
+              <div>
+                <div class="history-card-title">${card.label || `${card.play_type} ${card.multiplier}x`}</div>
+                <div class="history-card-time">${formatDate(card.placed_at)}</div>
+              </div>
+              <div class="history-card-result">
+                <span class="result-badge ${status}">${statusLabel}</span>
+                ${profitChange !== 0 ? `<span class="profit-change ${profitChange > 0 ? 'positive' : 'negative'}">${profitChange > 0 ? '+' : ''}${formatCurrency(profitChange)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+window.openSettings = function() {
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="pin-overlay" onclick="if(event.target === this) closeSettings()">
+      <div class="settings-sheet">
+        <div class="form-header">
+          <h3>Settings</h3>
+          <button class="form-close" onclick="closeSettings()">✕</button>
+        </div>
+        <div class="form-body">
+          <div class="form-group">
+            <label>Profile</label>
+            <div class="profile-toggle">
+              <button class="profile-btn ${state.owner === 'mike' ? 'active' : ''}" onclick="switchProfile('mike')">Mike</button>
+              <button class="profile-btn ${state.owner === 'brother' ? 'active' : ''}" onclick="switchProfile('brother')">Brother</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+window.closeSettings = function() {
+  render();
+};
+
+window.switchProfile = async function(profile) {
+  state.owner = profile;
+  state.isEditMode = false;
+  state.pinUnlocked = false;
+  closeSettings();
+  await updateData();
 };
 
 // Handle visibility change
