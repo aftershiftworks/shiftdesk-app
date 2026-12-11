@@ -229,6 +229,15 @@ async function fetchBoxScore(sport, eventId) {
   }
 }
 
+// Team abbreviation aliases (PrizePicks -> ESPN)
+const TEAM_ALIASES = { WAS: 'WSH', NYK: 'NY', GSW: 'GS', NOP: 'NO', SAS: 'SA', UTA: 'UTAH', PHO: 'PHX', BKN: 'BKN', LA: 'LAR', JAC: 'JAX' };
+function findEventByTeam(events, abbr) {
+  if (!abbr) return null;
+  const a = abbr.toUpperCase();
+  const want = new Set([a, TEAM_ALIASES[a] || a]);
+  return events.find(ev => ev.competitions[0].competitors.some(c => want.has((c.team.abbreviation || '').toUpperCase()))) || null;
+}
+
 // Resolve player to ESPN athlete and event
 function resolvePlayer(pick, games) {
   if (!games || !games.events) return null;
@@ -327,8 +336,6 @@ function findAthlete(boxScore, playerName, teamSide, sport, statName) {
           labels.forEach((label, i) => {
             if (stats[i] !== undefined) {
               statsMap[label] = stats[i];
-              if (names[i]) statsMap[names[i]] = stats[i];
-              if (descriptions[i]) statsMap[descriptions[i]] = stats[i];
             }
           });
           
@@ -347,46 +354,31 @@ function findAthlete(boxScore, playerName, teamSide, sport, statName) {
   return null;
 }
 
-// Extract stat value from box score stats map
-function extractStatValue(stats, statConfig) {
-  if (!stats || !statConfig) return null;
-  
+// Extract stat value from box score stats map (by ESPN box-score label)
+const STAT_PARTS = {
+  'Points': ['PTS'], 'Rebounds': ['REB'], 'Assists': ['AST'],
+  'Pts+Rebs+Asts': ['PTS','REB','AST'], 'Pts+Asts': ['PTS','AST'], 'Pts+Rebs': ['PTS','REB'], 'Rebs+Asts': ['REB','AST'],
+  '3-PT Made': ['3PT:made'], 'Free Throws Attempted': ['FT:att'], 'Free Throws Made': ['FT:made'], 'FG Attempted': ['FG:att'],
+  'Blks+Stls': ['BLK','STL'], 'Blocks': ['BLK'], 'Steals': ['STL'], 'Turnovers': ['TO'],
+  'Receiving Yards': ['YDS'], 'Receptions': ['REC'], 'Rush Yards': ['YDS'], 'Pass Yards': ['YDS'],
+  'Shots On Goal': ['S'], 'Saves': ['SV'], 'Goals': ['G'], 'Hockey Assists': ['A']
+};
+function extractStatValue(stats, statConfig, statName) {
+  if (!stats) return null;
+  const parts = STAT_PARTS[statName];
+  if (!parts) return null;
   let total = 0;
-  let found = false;
-  
-  // Try each possible key
-  for (const key of statConfig.combos) {
-    let rawValue = stats[key];
-    
-    if (rawValue !== undefined && rawValue !== null && rawValue !== '') {
-      // Handle made/attempted parsing (e.g., "2-5" for 3PT or FT)
-      if (statConfig.parse === 'made' && typeof rawValue === 'string' && rawValue.includes('-')) {
-        const parts = rawValue.split('-');
-        const made = parseInt(parts[0]);
-        if (!isNaN(made)) {
-          total += made;
-          found = true;
-          break; // Found it
-        }
-      } else if (statConfig.parse === 'attempted' && typeof rawValue === 'string' && rawValue.includes('-')) {
-        const parts = rawValue.split('-');
-        const attempted = parseInt(parts[1]);
-        if (!isNaN(attempted)) {
-          total += attempted;
-          found = true;
-          break;
-        }
-      } else {
-        const value = parseFloat(rawValue);
-        if (!isNaN(value)) {
-          total += value;
-          found = true;
-        }
-      }
-    }
+  for (const p of parts) {
+    const [label, mode] = p.split(':');
+    const raw = stats[label];
+    if (raw === undefined || raw === null || raw === '' || raw === '--') return null;
+    let v;
+    if (mode) { const [m, t] = String(raw).split('-').map(x => parseInt(x)); v = mode === 'made' ? m : t; }
+    else v = parseFloat(raw);
+    if (isNaN(v)) return null;
+    total += v;
   }
-  
-  return found ? total : null;
+  return total;
 }
 
 // Calculate pick status and live value
@@ -402,12 +394,12 @@ function calculatePickStatus(pick, game, boxScore) {
   const status = competition.status.type.name;
   
   // Game not started
-  if (status === 'STATUS_SCHEDULED') {
+  if (competition.status.type.state === 'pre') {
     return { status: 'not_started', value: null, game };
   }
   
   // Game finished - determine hit or dead
-  if (status === 'STATUS_FINAL' || status.includes('FINAL')) {
+  if (competition.status.type.state === 'post' || status.includes('FINAL')) {
     if (boxScore) {
       const athleteData = findAthlete(boxScore, pick.player, pick.playerTeamSide, pick.sport, pick.stat);
       
@@ -415,7 +407,7 @@ function calculatePickStatus(pick, game, boxScore) {
         return { status: 'dnp', value: null, game };
       }
       
-      const value = extractStatValue(athleteData.stats, statConfig);
+      const value = extractStatValue(athleteData.stats, statConfig, pick.stat);
       
       if (value === null) {
         return { status: 'dnp', value: null, game };
@@ -446,7 +438,7 @@ function calculatePickStatus(pick, game, boxScore) {
       return { status: 'dnp', value: null, game };
     }
     
-    const value = extractStatValue(athleteData.stats, statConfig);
+    const value = extractStatValue(athleteData.stats, statConfig, pick.stat);
     
     if (value === null || value === 0) {
       return { status: 'live', value: 0, game, athleteId: athleteData.athleteId };
@@ -614,34 +606,36 @@ async function updateData() {
       }
     });
     
-    // Resolve players to games and fetch box scores
-    const boxScorePromises = [];
-    picks.forEach(pick => {
-      const resolved = resolvePlayer(pick, gamesMap[pick.sport]);
-      if (resolved) {
-        pick.eventId = resolved.eventId;
-        pick.game = resolved.event;
-        pick.playerTeamSide = resolved.playerTeamSide;
-        
-        // Fetch box score if game is live
-        const status = resolved.event.competitions[0].status.type.name;
-        if (status !== 'STATUS_SCHEDULED' && status !== 'STATUS_FINAL') {
-          boxScorePromises.push(
-            fetchBoxScore(pick.sport, resolved.eventId).then(boxScore => ({
-              eventId: resolved.eventId,
-              boxScore
-            }))
-          );
+    // Fetch box scores for every game that has started (live or final) in the sports we need
+    const boxScoreMap = {};
+    const summaryJobs = [];
+    sportsToFetch.forEach(sport => {
+      const sb = gamesMap[sport];
+      (sb?.events || []).forEach(ev => {
+        const st = ev.competitions[0].status.type.state; // pre | in | post
+        if (st !== 'pre') {
+          summaryJobs.push(fetchBoxScore(sport, ev.id).then(bs => { if (bs) boxScoreMap[ev.id] = bs; }));
         }
+      });
+    });
+    await Promise.all(summaryJobs);
+
+    // Resolve each pick to its game: by player name in started games, else by team abbreviation
+    picks.forEach(pick => {
+      const sb = gamesMap[pick.sport];
+      const events = sb?.events || [];
+      let match = null;
+      for (const ev of events) {
+        const bs = boxScoreMap[ev.id];
+        if (bs && findAthlete(bs, pick.player, null, pick.sport, pick.stat)) { match = ev; break; }
+      }
+      if (!match) match = findEventByTeam(events, pick.team) || findEventByTeam(events, pick.opponent);
+      if (match) {
+        pick.eventId = match.id;
+        pick.game = match;
+        pick.playerTeamSide = null;
       }
     });
-    
-    const boxScores = await Promise.all(boxScorePromises);
-    const boxScoreMap = {};
-    boxScores.forEach(({ eventId, boxScore }) => {
-      if (boxScore) boxScoreMap[eventId] = boxScore;
-    });
-    
     // Calculate pick statuses
     picks.forEach(pick => {
       const boxScore = pick.eventId ? boxScoreMap[pick.eventId] : null;
@@ -659,7 +653,7 @@ async function updateData() {
       );
       
       // Auto-set result when game finishes (only if unlocked and has ESPN coverage)
-      if (state.pinUnlocked && pick.espn_event_id && computed.status === 'hit' || computed.status === 'dead') {
+      if (state.pinUnlocked && (computed.status === 'hit' || computed.status === 'dead')) {
         const gameStatus = pick.game?.competitions?.[0]?.status?.type?.name;
         if (gameStatus && gameStatus.includes('FINAL')) {
           // Check if result hasn't been set yet
@@ -692,9 +686,12 @@ async function updateData() {
         cashProb: calculateCardCashProbability(cardPicks)
       };
       
-      if (dead > 0 && card.play_type === 'Power') {
+      const isFlex = String(card.play_type || 'power').toLowerCase() === 'flex';
+      const allowedMisses = isFlex ? (cardPicks.length >= 5 ? 2 : 1) : 0;
+      if (dead > allowedMisses) {
         card.computed.overallStatus = 'busted';
-      } else if (remaining === 0 && hit === cardPicks.length) {
+        card.computed.cashProb = 0;
+      } else if (remaining === 0) {
         card.computed.overallStatus = 'cashed';
       } else {
         card.computed.overallStatus = 'alive';
@@ -1196,7 +1193,7 @@ function renderBestPlaysEmpty() {
         <h2 class="section-title">Next Best Picks</h2>
       </div>
       <div class="best-plays-empty">
-        <p>Next scan at ${displayHour}${period === 'PM' && displayHour !== 12 ? '' : ''}${period === 'AM' && displayHour !== 12 ? '' : ''} ${displayHour}:00 ${period} CT</p>
+        <p>Next scan at ${displayHour}:00 ${period} CT${nextScan === scanTimes[0] && hour >= 17 ? ' tomorrow' : ''}</p>
       </div>
     </div>
   `;
