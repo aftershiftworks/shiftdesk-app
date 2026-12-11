@@ -1,9 +1,7 @@
 // Parlay Live - Live PrizePicks tracker
 // Configuration
 const SUPABASE_URL = 'https://vunmrgqzrwjmmhuglygk.supabase.co';
-// Note: Replace with actual Supabase anon/public key (JWT format starting with eyJ...)
-// The reference provided was: sb_publishable_ZMlMbkZM90Oh2_T_pmHIAg_wRKWvCa9
-const SUPABASE_KEY = 'YOUR_SUPABASE_ANON_KEY_HERE';
+const SUPABASE_KEY = 'sb_publishable_ZMlMbkZM90Oh2_T_pmHIAg_wRKWvCa9';
 const TIMEZONE = 'America/Chicago';
 const POLL_INTERVAL_LIVE = 25000; // 25 seconds when games are live
 const POLL_INTERVAL_IDLE = 60000; // 60 seconds when no games live
@@ -19,24 +17,24 @@ const SPORTS = {
 
 // Stat mapping for PrizePicks -> ESPN
 const STAT_MAP = {
-  'Points': { key: 'points', combos: ['points'] },
-  'Rebounds': { key: 'rebounds', combos: ['rebounds', 'totReb'] },
-  'Assists': { key: 'assists', combos: ['assists'] },
-  'Pts+Rebs+Asts': { key: 'combo_pra', combos: ['points', 'rebounds', 'assists', 'totReb'] },
-  'Pts+Asts': { key: 'combo_pa', combos: ['points', 'assists'] },
-  'Pts+Rebs': { key: 'combo_pr', combos: ['points', 'rebounds', 'totReb'] },
-  'Rebs+Asts': { key: 'combo_ra', combos: ['rebounds', 'assists', 'totReb'] },
-  '3-PT Made': { key: 'threePointFieldGoalsMade', combos: ['threePointFieldGoalsMade'] },
-  'Free Throws Attempted': { key: 'freeThrowsAttempted', combos: ['freeThrowsAttempted'] },
-  'Blks+Stls': { key: 'combo_bs', combos: ['blocks', 'steals'] },
-  'Turnovers': { key: 'turnovers', combos: ['turnovers'] },
+  'Points': { key: 'points', combos: ['points', 'PTS'] },
+  'Rebounds': { key: 'rebounds', combos: ['rebounds', 'totReb', 'REB'] },
+  'Assists': { key: 'assists', combos: ['assists', 'AST'] },
+  'Pts+Rebs+Asts': { key: 'combo_pra', combos: ['points', 'rebounds', 'assists', 'totReb', 'PTS', 'REB', 'AST'] },
+  'Pts+Asts': { key: 'combo_pa', combos: ['points', 'assists', 'PTS', 'AST'] },
+  'Pts+Rebs': { key: 'combo_pr', combos: ['points', 'rebounds', 'totReb', 'PTS', 'REB'] },
+  'Rebs+Asts': { key: 'combo_ra', combos: ['rebounds', 'assists', 'totReb', 'REB', 'AST'] },
+  '3-PT Made': { key: 'threePointFieldGoalsMade', combos: ['threePointFieldGoalsMade', '3PT'], parse: 'made' },
+  'Free Throws Attempted': { key: 'freeThrowsAttempted', combos: ['freeThrowsAttempted', 'FT'], parse: 'attempted' },
+  'Blks+Stls': { key: 'combo_bs', combos: ['blocks', 'steals', 'BLK', 'STL'] },
+  'Turnovers': { key: 'turnovers', combos: ['turnovers', 'TO'] },
   'Fantasy Score': { key: 'fantasyScore', combos: ['fantasyScore'] },
-  'Receiving Yards': { key: 'receivingYards', combos: ['receivingYards'] },
-  'Receptions': { key: 'receptions', combos: ['receptions'] },
-  'Rush Yards': { key: 'rushingYards', combos: ['rushingYards'] },
-  'Pass Yards': { key: 'passingYards', combos: ['passingYards'] },
-  'Shots On Goal': { key: 'shotsOnGoal', combos: ['shotsOnGoal'] },
-  'Saves': { key: 'saves', combos: ['saves'] }
+  'Receiving Yards': { key: 'receivingYards', combos: ['receivingYards', 'YDS'], group: 'receiving' },
+  'Receptions': { key: 'receptions', combos: ['receptions', 'REC'], group: 'receiving' },
+  'Rush Yards': { key: 'rushingYards', combos: ['rushingYards', 'YDS'], group: 'rushing' },
+  'Pass Yards': { key: 'passingYards', combos: ['passingYards', 'YDS'], group: 'passing' },
+  'Shots On Goal': { key: 'shotsOnGoal', combos: ['shotsOnGoal', 'S'] },
+  'Saves': { key: 'saves', combos: ['saves', 'SV'] }
 };
 
 // State
@@ -155,41 +153,75 @@ async function fetchBoxScore(sport, eventId) {
 function resolvePlayer(pick, games) {
   if (!games || !games.events) return null;
   
-  const pickTeamNormalized = pick.team.toLowerCase().replace(/[^a-z0-9]/g, '');
+  // If team is specified, try to match it
+  if (pick.team) {
+    const pickTeamNormalized = pick.team.toLowerCase().replace(/[^a-z0-9]/g, '');
+    
+    for (const event of games.events) {
+      const homeTeam = event.competitions[0].competitors.find(c => c.homeAway === 'home');
+      const awayTeam = event.competitions[0].competitors.find(c => c.homeAway === 'away');
+      
+      const homeNormalized = homeTeam.team.displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const awayNormalized = awayTeam.team.displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
+      
+      if (homeNormalized.includes(pickTeamNormalized) || pickTeamNormalized.includes(homeNormalized)) {
+        return {
+          eventId: event.id,
+          event: event,
+          homeTeam: homeTeam,
+          awayTeam: awayTeam,
+          playerTeamSide: 'home'
+        };
+      }
+      
+      if (awayNormalized.includes(pickTeamNormalized) || pickTeamNormalized.includes(awayNormalized)) {
+        return {
+          eventId: event.id,
+          event: event,
+          homeTeam: homeTeam,
+          awayTeam: awayTeam,
+          playerTeamSide: 'away'
+        };
+      }
+    }
+  }
   
-  for (const event of games.events) {
+  // If team is null or not found, return all events and let findAthlete search both teams
+  if (games.events.length > 0) {
+    const event = games.events[0];
     const homeTeam = event.competitions[0].competitors.find(c => c.homeAway === 'home');
     const awayTeam = event.competitions[0].competitors.find(c => c.homeAway === 'away');
     
-    const homeNormalized = homeTeam.team.displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const awayNormalized = awayTeam.team.displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    
-    if (homeNormalized.includes(pickTeamNormalized) || pickTeamNormalized.includes(homeNormalized) ||
-        awayNormalized.includes(pickTeamNormalized) || pickTeamNormalized.includes(awayNormalized)) {
-      
-      return {
-        eventId: event.id,
-        event: event,
-        homeTeam: homeTeam,
-        awayTeam: awayTeam,
-        playerTeamSide: (homeNormalized.includes(pickTeamNormalized) || pickTeamNormalized.includes(homeNormalized)) ? 'home' : 'away'
-      };
-    }
+    return {
+      eventId: event.id,
+      event: event,
+      homeTeam: homeTeam,
+      awayTeam: awayTeam,
+      playerTeamSide: null // Will search both teams
+    };
   }
   
   return null;
 }
 
 // Find athlete in box score
-function findAthlete(boxScore, playerName, teamSide) {
+function findAthlete(boxScore, playerName, teamSide, sport, statName) {
   if (!boxScore || !boxScore.boxscore || !boxScore.boxscore.players) return null;
   
   const playerNameNormalized = playerName.toLowerCase().replace(/[^a-z]/g, '');
+  const statConfig = STAT_MAP[statName];
   
+  // Try to find in specified team side first
   for (const teamData of boxScore.boxscore.players) {
-    if (teamData.team.homeAway !== teamSide) continue;
+    if (teamSide && teamData.team.homeAway !== teamSide) continue;
     
     for (const stat of teamData.statistics || []) {
+      // For NFL, check if we're in the right stat group (passing, rushing, receiving)
+      if (statConfig && statConfig.group) {
+        const statLabel = stat.type || stat.name || '';
+        if (!statLabel.toLowerCase().includes(statConfig.group)) continue;
+      }
+      
       for (const athlete of stat.athletes || []) {
         const athleteNameNormalized = athlete.athlete.displayName.toLowerCase().replace(/[^a-z]/g, '');
         if (athleteNameNormalized === playerNameNormalized || 
@@ -198,8 +230,37 @@ function findAthlete(boxScore, playerName, teamSide) {
           return {
             athleteId: athlete.athlete.id,
             athlete: athlete.athlete,
-            stats: stat.stats
+            stats: stat.stats,
+            teamSide: teamData.team.homeAway
           };
+        }
+      }
+    }
+  }
+  
+  // If not found and teamSide was specified, try the other team (player might have been traded)
+  if (teamSide) {
+    for (const teamData of boxScore.boxscore.players) {
+      if (teamData.team.homeAway === teamSide) continue;
+      
+      for (const stat of teamData.statistics || []) {
+        if (statConfig && statConfig.group) {
+          const statLabel = stat.type || stat.name || '';
+          if (!statLabel.toLowerCase().includes(statConfig.group)) continue;
+        }
+        
+        for (const athlete of stat.athletes || []) {
+          const athleteNameNormalized = athlete.athlete.displayName.toLowerCase().replace(/[^a-z]/g, '');
+          if (athleteNameNormalized === playerNameNormalized || 
+              athleteNameNormalized.includes(playerNameNormalized) ||
+              playerNameNormalized.includes(athleteNameNormalized)) {
+            return {
+              athleteId: athlete.athlete.id,
+              athlete: athlete.athlete,
+              stats: stat.stats,
+              teamSide: teamData.team.homeAway
+            };
+          }
         }
       }
     }
@@ -210,16 +271,35 @@ function findAthlete(boxScore, playerName, teamSide) {
 
 // Extract stat value from box score stats
 function extractStatValue(stats, statConfig) {
-  if (!stats || !statConfig) return 0;
+  if (!stats || !statConfig) return null;
   
   let total = 0;
   let found = false;
   
   for (const key of statConfig.combos) {
-    const value = parseFloat(stats[key] || 0);
-    if (!isNaN(value)) {
-      total += value;
-      found = true;
+    let rawValue = stats[key];
+    
+    if (rawValue !== undefined && rawValue !== null && rawValue !== '') {
+      // Handle made/attempted parsing (e.g., "2-5" for 3PT or FT)
+      if (statConfig.parse === 'made' && typeof rawValue === 'string' && rawValue.includes('-')) {
+        const made = parseInt(rawValue.split('-')[0]);
+        if (!isNaN(made)) {
+          total += made;
+          found = true;
+        }
+      } else if (statConfig.parse === 'attempted' && typeof rawValue === 'string' && rawValue.includes('-')) {
+        const attempted = parseInt(rawValue.split('-')[1]);
+        if (!isNaN(attempted)) {
+          total += attempted;
+          found = true;
+        }
+      } else {
+        const value = parseFloat(rawValue);
+        if (!isNaN(value)) {
+          total += value;
+          found = true;
+        }
+      }
     }
   }
   
@@ -243,8 +323,33 @@ function calculatePickStatus(pick, game, boxScore) {
     return { status: 'not_started', value: null, game };
   }
   
-  // Game finished
-  if (status === 'STATUS_FINAL') {
+  // Game finished - determine hit or dead
+  if (status === 'STATUS_FINAL' || status.includes('FINAL')) {
+    if (boxScore) {
+      const athleteData = findAthlete(boxScore, pick.player, pick.playerTeamSide, pick.sport, pick.stat);
+      
+      if (!athleteData) {
+        return { status: 'dnp', value: null, game };
+      }
+      
+      const value = extractStatValue(athleteData.stats, statConfig);
+      
+      if (value === null) {
+        return { status: 'dnp', value: null, game };
+      }
+      
+      // Determine if hit or dead
+      const isHit = pick.direction === 'more' ? value > pick.line : value < pick.line;
+      
+      return {
+        status: isHit ? 'hit' : 'dead',
+        value,
+        game,
+        athleteId: athleteData.athleteId
+      };
+    }
+    
+    // Fallback to database result if available
     if (pick.result === 'hit') return { status: 'hit', value: pick.final_value, game };
     if (pick.result === 'dead') return { status: 'dead', value: pick.final_value, game };
     return { status: 'final', value: pick.final_value, game };
@@ -252,7 +357,7 @@ function calculatePickStatus(pick, game, boxScore) {
   
   // Game in progress
   if (boxScore) {
-    const athleteData = findAthlete(boxScore, pick.player, pick.playerTeamSide);
+    const athleteData = findAthlete(boxScore, pick.player, pick.playerTeamSide, pick.sport, pick.stat);
     
     if (!athleteData) {
       return { status: 'dnp', value: null, game };
@@ -260,10 +365,11 @@ function calculatePickStatus(pick, game, boxScore) {
     
     const value = extractStatValue(athleteData.stats, statConfig);
     
-    if (value === null) {
+    if (value === null || value === 0) {
       return { status: 'live', value: 0, game, athleteId: athleteData.athleteId };
     }
     
+    // Check if already hit the line
     const isOver = pick.direction === 'more' ? value > pick.line : value < pick.line;
     const liveStatus = isOver ? 'hit' : (value >= pick.line * 0.7 ? 'on_pace' : 'behind');
     
@@ -483,6 +589,75 @@ function schedulePoll() {
   }
 }
 
+// Previous values for change detection
+let prevState = { cards: [] };
+
+// Animate number change
+function animateNumber(element, start, end, duration = 600) {
+  const startTime = performance.now();
+  const diff = end - start;
+  
+  function update(currentTime) {
+    const elapsed = currentTime - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3); // Ease out cubic
+    const current = start + (diff * eased);
+    
+    element.textContent = current.toFixed(1);
+    
+    if (progress < 1) {
+      requestAnimationFrame(update);
+    }
+  }
+  
+  requestAnimationFrame(update);
+}
+
+// Create confetti
+function createConfetti(x, y, count = 50) {
+  for (let i = 0; i < count; i++) {
+    const confetti = document.createElement('div');
+    confetti.className = 'confetti';
+    confetti.style.left = x + 'px';
+    confetti.style.top = y + 'px';
+    confetti.style.width = (Math.random() * 10 + 5) + 'px';
+    confetti.style.height = confetti.style.width;
+    confetti.style.background = ['#30d158', '#ff453a', '#ffd60a', '#0a84ff', '#bf5af2'][Math.floor(Math.random() * 5)];
+    confetti.style.borderRadius = '50%';
+    confetti.style.animation = `confetti-fall ${Math.random() * 2 + 2}s linear forwards`;
+    confetti.style.transform = `translateX(${Math.random() * 200 - 100}px) rotate(0deg)`;
+    
+    document.body.appendChild(confetti);
+    
+    setTimeout(() => confetti.remove(), 4000);
+  }
+}
+
+// SVG ring for cash chance
+function renderRing(percentage) {
+  const radius = 16;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (percentage / 100) * circumference;
+  
+  return `
+    <svg class="ring-bg" width="36" height="36">
+      <circle cx="18" cy="18" r="${radius}" fill="none" stroke="rgba(84, 84, 88, 0.3)" stroke-width="3"/>
+    </svg>
+    <svg class="ring-fill" width="36" height="36">
+      <circle 
+        cx="18" cy="18" r="${radius}" 
+        fill="none" 
+        stroke="#0a84ff" 
+        stroke-width="3"
+        stroke-dasharray="${circumference}"
+        stroke-dashoffset="${offset}"
+        transform="rotate(-90 18 18)"
+        stroke-linecap="round"
+      />
+    </svg>
+  `;
+}
+
 // Render app
 function render() {
   const app = document.getElementById('app');
@@ -501,33 +676,93 @@ function render() {
   const totalPayout = state.cards.reduce((sum, card) => sum + (card.to_win || 0), 0);
   const aliveCards = state.cards.filter(card => card.computed.overallStatus === 'alive').length;
   
+  // Sort cards: live/alive first
+  const sortedCards = [...state.cards].sort((a, b) => {
+    const aLive = a.computed.overallStatus === 'alive' ? 1 : 0;
+    const bLive = b.computed.overallStatus === 'alive' ? 1 : 0;
+    return bLive - aLive;
+  });
+  
   app.innerHTML = `
     <div class="hero">
-      <h1>Parlay Live</h1>
-      <p style="color: var(--text-dim);">${formatDate(new Date())} · ${state.cards.length} cards today</p>
+      <div class="hero-title">Parlay Live</div>
+      <div class="hero-subtitle">${formatDate(new Date())} · ${state.cards.length} ${state.cards.length === 1 ? 'card' : 'cards'}</div>
       <div class="hero-stats">
         <div class="hero-stat">
-          <div class="hero-stat-value">${formatCurrency(totalStake)}</div>
           <div class="hero-stat-label">At Risk</div>
+          <div class="hero-stat-value">${formatCurrency(totalStake)}</div>
         </div>
         <div class="hero-stat">
-          <div class="hero-stat-value">${formatCurrency(totalPayout)}</div>
           <div class="hero-stat-label">To Win</div>
+          <div class="hero-stat-value">${formatCurrency(totalPayout)}</div>
         </div>
         <div class="hero-stat">
-          <div class="hero-stat-value">${aliveCards}</div>
           <div class="hero-stat-label">Alive</div>
+          <div class="hero-stat-value">${aliveCards}</div>
         </div>
       </div>
     </div>
     
     ${renderBestPlays()}
     
-    <h2>Tonight's Cards</h2>
-    ${state.cards.map(renderCard).join('')}
-    
-    ${state.lastPoll ? `<p style="text-align: center; color: var(--text-dimmer); font-size: 12px; margin-top: 32px;">Last updated ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(state.lastPoll)}</p>` : ''}
+    <div class="section-title">Tonight's Cards</div>
+    ${sortedCards.map(renderCard).join('')}
   `;
+  
+  // Check for changes and trigger animations
+  setTimeout(() => {
+    checkForChanges();
+    prevState = JSON.parse(JSON.stringify(state));
+  }, 100);
+}
+
+// Check for pick value changes
+function checkForChanges() {
+  if (!prevState.cards) return;
+  
+  state.cards.forEach(card => {
+    const prevCard = prevState.cards.find(c => c.id === card.id);
+    if (!prevCard) return;
+    
+    card.picks.forEach(pick => {
+      const prevPick = prevCard.picks?.find(p => p.id === pick.id);
+      if (!prevPick) return;
+      
+      const prevValue = prevPick.computed?.value;
+      const newValue = pick.computed?.value;
+      
+      if (prevValue !== undefined && newValue !== undefined && prevValue !== newValue) {
+        // Find pick element and animate
+        const pickEl = document.querySelector(`[data-pick-id="${pick.id}"]`);
+        if (pickEl) {
+          pickEl.classList.add('flash');
+          setTimeout(() => pickEl.classList.remove('flash'), 600);
+          
+          const valueEl = pickEl.querySelector('.current-value');
+          if (valueEl && prevValue !== null) {
+            animateNumber(valueEl, prevValue, newValue);
+          }
+        }
+        
+        // Check if just hit
+        if (prevPick.computed.status !== 'hit' && pick.computed.status === 'hit') {
+          const rect = pickEl?.getBoundingClientRect();
+          if (rect) {
+            createConfetti(rect.left + rect.width / 2, rect.top + rect.height / 2, 30);
+          }
+        }
+      }
+    });
+    
+    // Check if card just cashed
+    if (prevCard.computed?.overallStatus !== 'cashed' && card.computed.overallStatus === 'cashed') {
+      const cardEl = document.querySelector(`[data-card-id="${card.id}"]`);
+      if (cardEl) {
+        const rect = cardEl.getBoundingClientRect();
+        createConfetti(rect.left + rect.width / 2, rect.top + rect.height / 2, 100);
+      }
+    }
+  });
 }
 
 // Render best plays
@@ -557,43 +792,71 @@ function renderCard(card) {
   const statusClass = card.computed.overallStatus;
   const statusLabel = statusClass === 'cashed' ? '✓ Cashed' : statusClass === 'busted' ? '✗ Busted' : 'Live';
   
+  // Sort picks: live/on-pace first, then hit, then dead
+  const sortedPicks = [...picks].sort((a, b) => {
+    const statusOrder = { live: 0, on_pace: 0, behind: 1, hit: 2, dead: 3, dnp: 4 };
+    const aOrder = statusOrder[a.computed?.status] ?? 5;
+    const bOrder = statusOrder[b.computed?.status] ?? 5;
+    return aOrder - bOrder;
+  });
+  
+  // Build payout items (hide null values)
+  const payoutItems = [];
+  if (card.stake !== null && card.stake !== undefined) {
+    payoutItems.push(`
+      <div class="payout-item">
+        <div class="payout-label">Stake</div>
+        <div class="payout-value">${formatCurrency(card.stake)}</div>
+      </div>
+    `);
+  }
+  if (card.multiplier !== null && card.multiplier !== undefined) {
+    payoutItems.push(`
+      <div class="payout-item">
+        <div class="payout-label">Multiplier</div>
+        <div class="payout-value">${card.multiplier}x</div>
+      </div>
+    `);
+  }
+  if (card.to_win !== null && card.to_win !== undefined) {
+    payoutItems.push(`
+      <div class="payout-item">
+        <div class="payout-label">To Win</div>
+        <div class="payout-value" style="color: var(--green)">${formatCurrency(card.to_win)}</div>
+      </div>
+    `);
+  }
+  
   return `
-    <div class="card">
+    <div class="card ${statusClass}" data-card-id="${card.id}">
       <div class="card-header">
-        <div class="card-info">
-          <div class="card-label">${card.label || `${card.play_type} ${card.multiplier}x`}</div>
-          <div class="card-meta">${formatDate(card.placed_at)}</div>
+        <div>
+          <div class="card-title">${card.label || `${card.play_type || 'Card'} ${card.multiplier ? card.multiplier + 'x' : ''}`}</div>
+          <div class="card-time">${formatDate(card.placed_at)}</div>
         </div>
-        <div class="card-status ${statusClass}">${statusLabel}</div>
+        <div class="card-badge ${statusClass}">${statusLabel}</div>
       </div>
       
-      <div class="card-payout">
-        <div class="payout-item">
-          <div class="payout-label">Stake</div>
-          <div class="payout-value">${formatCurrency(card.stake)}</div>
+      ${payoutItems.length > 0 ? `
+        <div class="card-payout">
+          ${payoutItems.join('')}
         </div>
-        <div class="payout-item">
-          <div class="payout-label">Multiplier</div>
-          <div class="payout-value">${card.multiplier}x</div>
-        </div>
-        <div class="payout-item">
-          <div class="payout-label">To Win</div>
-          <div class="payout-value" style="color: var(--green)">${formatCurrency(card.to_win)}</div>
-        </div>
-      </div>
+      ` : ''}
       
       <div class="card-progress">
-        <span class="progress-text">${card.computed.hit} hit · ${card.computed.dead} dead · ${card.computed.remaining} remaining</span>
+        <span class="progress-text">${card.computed.hit} hit · ${card.computed.dead} dead · ${card.computed.remaining} left</span>
         ${statusClass === 'alive' ? `
           <div class="cash-chance">
+            <div class="ring-container">
+              ${renderRing(card.computed.cashProb)}
+            </div>
             <span>${card.computed.cashProb}%</span>
-            <span class="trend-arrow">→</span>
           </div>
         ` : ''}
       </div>
       
       <div class="picks">
-        ${picks.map(renderPick).join('')}
+        ${sortedPicks.map(renderPick).join('')}
       </div>
     </div>
   `;
@@ -611,17 +874,23 @@ function renderPick(pick) {
   if (status === 'hit') pickClasses.push('hit');
   if (status === 'dead' || status === 'dnp') pickClasses.push('dead');
   
+  // Headshot URL
+  const sportKey = { nba: 'nba', nfl: 'nfl', nhl: 'nhl', cbb: 'mens-college-basketball', cfb: 'college-football' };
   const headshotUrl = computed.athleteId 
-    ? `https://a.espncdn.com/i/headshots/nba/players/full/${computed.athleteId}.png`
+    ? `https://a.espncdn.com/i/headshots/${sportKey[pick.sport] || 'nba'}/players/full/${computed.athleteId}.png`
     : '';
   
+  // Progress calculation
   const progressPct = value !== null && value !== undefined 
     ? Math.min((value / pick.line) * 100, 100)
     : 0;
   
+  const markerPct = 100; // Line is at 100%
+  
   const progressClass = status === 'hit' ? 'hit' : status === 'dead' ? 'dead' : status === 'on_pace' ? 'on-pace' : 'behind';
   
-  let gameInfo = '';
+  // Game strip
+  let gameStrip = '';
   if (game) {
     const competition = game.competitions[0];
     const homeTeam = competition.competitors.find(c => c.homeAway === 'home');
@@ -630,58 +899,76 @@ function renderPick(pick) {
     const clock = competition.status.displayClock;
     const period = competition.status.period;
     
+    const homeLogoUrl = homeTeam.team.logo;
+    const awayLogoUrl = awayTeam.team.logo;
+    
     if (gameStatus === 'STATUS_SCHEDULED') {
-      gameInfo = `Starts ${formatDate(game.date)}`;
-    } else if (gameStatus === 'STATUS_FINAL') {
-      gameInfo = `Final: ${awayTeam.team.abbreviation} ${awayTeam.score} - ${homeTeam.score} ${homeTeam.team.abbreviation}`;
+      gameStrip = `<div class="game-strip">Starts ${formatDate(game.date)}</div>`;
+    } else if (gameStatus === 'STATUS_FINAL' || gameStatus.includes('FINAL')) {
+      gameStrip = `
+        <div class="game-strip">
+          <span>Final</span>
+          <span class="game-score">${awayTeam.team.abbreviation} ${awayTeam.score} - ${homeTeam.score} ${homeTeam.team.abbreviation}</span>
+        </div>
+      `;
     } else {
-      const isLive = gameStatus === 'STATUS_IN_PROGRESS';
-      gameInfo = `
-        ${isLive ? '<span class="live-indicator"><span class="live-dot"></span>LIVE</span>' : ''}
-        Q${period} ${clock} · 
-        <span class="game-score">${awayTeam.team.abbreviation} ${awayTeam.score} - ${homeTeam.score} ${homeTeam.team.abbreviation}</span>
+      gameStrip = `
+        <div class="game-strip">
+          <div class="live-dot"></div>
+          <span>LIVE</span>
+          <span>Q${period} ${clock}</span>
+          <span class="game-score">${awayTeam.team.abbreviation} ${awayTeam.score} - ${homeTeam.score} ${homeTeam.team.abbreviation}</span>
+        </div>
       `;
     }
   }
   
   const hitProb = computed.hitProb || (pick.pregame_hit_pct || 50);
   
+  // Team display
+  const teamDisplay = pick.team ? `${pick.team} vs ${pick.opponent || ''}` : (pick.opponent || 'TBD');
+  
   return `
-    <div class="${pickClasses.join(' ')}">
+    <div class="${pickClasses.join(' ')}" data-pick-id="${pick.id}">
       <div class="pick-header">
-        ${headshotUrl ? `<img class="pick-headshot" src="${headshotUrl}" alt="${pick.player}" onerror="this.style.display='none'">` : ''}
-        <div class="pick-player">
-          <div class="pick-name">${pick.player}</div>
-          <div class="pick-teams">${pick.team} vs ${pick.opponent}</div>
+        <div class="player-avatar">
+          ${headshotUrl ? `<img src="${headshotUrl}" alt="${pick.player}" onerror="this.style.opacity='0.3'">` : ''}
         </div>
-        ${pick.line_type !== 'standard' ? `<span class="pick-badge ${pick.line_type}">${pick.line_type}</span>` : ''}
+        <div class="player-info">
+          <div class="player-name">${pick.player}</div>
+          <div class="player-team">${teamDisplay}</div>
+        </div>
+        <div class="pick-badges">
+          ${pick.line_type && pick.line_type !== 'standard' ? `<span class="pick-badge ${pick.line_type}">${pick.line_type}</span>` : ''}
+        </div>
       </div>
       
       <div class="pick-prop">
         <span class="pick-stat">${pick.stat}</span>
-        <span class="pick-direction ${pick.direction}">${pick.direction === 'more' ? 'Over' : 'Under'}</span>
+        <span class="pick-direction ${pick.direction}">${pick.direction === 'more' ? 'O' : 'U'}</span>
         <span class="pick-line">${pick.line}</span>
       </div>
       
-      ${gameInfo ? `<div class="pick-game">${gameInfo}</div>` : ''}
+      ${gameStrip}
       
-      <div class="pick-progress">
-        <div class="progress-bar-container">
-          <div class="progress-bar ${progressClass}" style="width: ${progressPct}%"></div>
-        </div>
-        <div class="progress-label">
+      <div class="progress-container">
+        <div class="progress-labels">
           <span class="current-value">${value !== null && value !== undefined ? value.toFixed(1) : '—'}</span>
-          <span>${pick.line}</span>
+          <span class="target-value">${pick.line}</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill ${progressClass}" style="width: ${progressPct}%"></div>
+          <div class="progress-marker" style="left: ${markerPct}%"></div>
         </div>
       </div>
       
       <div class="pick-footer">
-        <div class="hit-chance">
+        <div class="hit-probability">
           <span>${Math.round(hitProb)}%</span>
-          <span class="trend-arrow">→</span>
+          <span class="trend-arrow">${computed.hitProbTrend || '→'}</span>
         </div>
-        <div class="pick-flags">
-          ${computed.pace && computed.pace > pick.line * 1.1 ? '<span class="flag">On 🔥</span>' : ''}
+        <div class="flags">
+          ${computed.pace && computed.pace > pick.line * 1.15 ? '<span class="flag">🔥 On Fire</span>' : ''}
         </div>
       </div>
     </div>

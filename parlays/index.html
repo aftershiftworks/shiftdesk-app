@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0a0a">
+  <meta name="theme-color" content="#000000">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Parlay Live">
@@ -13,6 +13,7 @@
   <link rel="icon" href="assets/icon-192.png">
   <link rel="preconnect" href="https://vunmrgqzrwjmmhuglygk.supabase.co">
   <link rel="preconnect" href="https://site.api.espn.com">
+  <link rel="preconnect" href="https://a.espncdn.com">
   <style>
     * {
       margin: 0;
@@ -21,193 +22,187 @@
     }
 
     :root {
-      --bg: #0a0a0a;
-      --bg-card: #141414;
-      --bg-card-hover: #1a1a1a;
+      --bg: #000000;
+      --bg-card: rgba(28, 28, 30, 0.6);
+      --bg-elevated: rgba(44, 44, 46, 0.8);
       --text: #ffffff;
-      --text-dim: #a0a0a0;
-      --text-dimmer: #707070;
-      --green: #10b981;
-      --green-dim: #059669;
-      --red: #ef4444;
-      --red-dim: #dc2626;
-      --amber: #f59e0b;
-      --amber-dim: #d97706;
-      --blue: #3b82f6;
-      --purple: #8b5cf6;
-      --border: #2a2a2a;
-      --shadow: rgba(0, 0, 0, 0.5);
+      --text-secondary: rgba(235, 235, 245, 0.6);
+      --text-tertiary: rgba(235, 235, 245, 0.3);
+      --green: #30d158;
+      --green-glow: rgba(48, 209, 88, 0.4);
+      --red: #ff453a;
+      --red-glow: rgba(255, 69, 58, 0.4);
+      --amber: #ffd60a;
+      --amber-glow: rgba(255, 214, 10, 0.4);
+      --blue: #0a84ff;
+      --separator: rgba(84, 84, 88, 0.6);
+      --fill-tertiary: rgba(118, 118, 128, 0.24);
+    }
+
+    @supports (backdrop-filter: blur(20px)) {
+      :root {
+        --bg-card: rgba(28, 28, 30, 0.72);
+        --bg-elevated: rgba(44, 44, 46, 0.88);
+      }
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.4;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      font-feature-settings: "tnum";
       padding-bottom: env(safe-area-inset-bottom);
+      overflow-x: hidden;
     }
 
     .container {
       max-width: 1200px;
       margin: 0 auto;
-      padding: 16px;
+      padding: 20px 16px;
     }
 
-    h1 {
-      font-size: 32px;
-      font-weight: 700;
-      margin-bottom: 8px;
-      letter-spacing: -0.5px;
-    }
-
-    h2 {
-      font-size: 20px;
-      font-weight: 600;
-      margin-top: 32px;
-      margin-bottom: 16px;
-      letter-spacing: -0.3px;
-    }
-
-    h3 {
-      font-size: 16px;
-      font-weight: 600;
-      margin-bottom: 12px;
+    @media (min-width: 768px) {
+      .container {
+        padding: 32px 24px;
+      }
     }
 
     .hero {
-      background: linear-gradient(135deg, #1a1a1a 0%, #0a0a0a 100%);
-      border-radius: 16px;
-      padding: 24px;
+      margin-bottom: 32px;
+    }
+
+    .hero-title {
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+      margin-bottom: 8px;
+    }
+
+    .hero-subtitle {
+      font-size: 15px;
+      color: var(--text-secondary);
       margin-bottom: 24px;
-      border: 1px solid var(--border);
     }
 
     .hero-stats {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      margin-top: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+      gap: 12px;
     }
 
     .hero-stat {
-      text-align: center;
+      background: var(--bg-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-radius: 16px;
+      padding: 16px;
+      border: 1px solid var(--separator);
+    }
+
+    .hero-stat-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      font-weight: 600;
     }
 
     .hero-stat-value {
       font-size: 28px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
-      margin-bottom: 4px;
     }
 
-    .hero-stat-label {
-      font-size: 12px;
-      color: var(--text-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .tabs {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 24px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .tab {
-      background: none;
-      border: none;
-      color: var(--text-dim);
-      font-size: 16px;
-      font-weight: 600;
-      padding: 12px 16px;
-      cursor: pointer;
-      border-bottom: 2px solid transparent;
-      transition: all 0.2s;
-    }
-
-    .tab.active {
-      color: var(--text);
-      border-bottom-color: var(--blue);
+    .section-title {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 32px 0 16px;
+      letter-spacing: -0.4px;
     }
 
     .card {
       background: var(--bg-card);
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-      border: 1px solid var(--border);
-      transition: all 0.2s;
+      backdrop-filter: blur(40px);
+      -webkit-backdrop-filter: blur(40px);
+      border-radius: 20px;
+      margin-bottom: 20px;
+      border: 1px solid var(--separator);
+      overflow: hidden;
+      transition: transform 0.2s, box-shadow 0.2s;
     }
 
     .card:hover {
-      background: var(--bg-card-hover);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .card.cashed {
+      border-color: var(--green);
+      box-shadow: 0 0 40px var(--green-glow);
+      animation: glow-pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes glow-pulse {
+      0%, 100% { box-shadow: 0 0 30px var(--green-glow); }
+      50% { box-shadow: 0 0 50px var(--green-glow); }
     }
 
     .card-header {
+      padding: 20px 20px 16px;
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      margin-bottom: 16px;
       gap: 16px;
+      border-bottom: 1px solid var(--separator);
     }
 
-    .card-info {
-      flex: 1;
-    }
-
-    .card-label {
-      font-size: 18px;
+    .card-title {
+      font-size: 20px;
       font-weight: 600;
       margin-bottom: 4px;
+      letter-spacing: -0.3px;
     }
 
-    .card-meta {
-      font-size: 13px;
-      color: var(--text-dim);
+    .card-time {
+      font-size: 14px;
+      color: var(--text-secondary);
     }
 
-    .card-status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .card-badge {
+      padding: 6px 12px;
+      border-radius: 12px;
       font-size: 14px;
       font-weight: 600;
-      padding: 8px 12px;
-      border-radius: 8px;
       white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
-    .card-status.alive {
-      background: rgba(16, 185, 129, 0.15);
+    .card-badge.alive {
+      background: rgba(48, 209, 88, 0.15);
       color: var(--green);
     }
 
-    .card-status.cashed {
-      background: rgba(16, 185, 129, 0.25);
+    .card-badge.cashed {
+      background: rgba(48, 209, 88, 0.25);
       color: var(--green);
-      animation: pulse 2s ease-in-out infinite;
     }
 
-    .card-status.busted {
-      background: rgba(239, 68, 68, 0.15);
+    .card-badge.busted {
+      background: rgba(255, 69, 58, 0.15);
       color: var(--red);
     }
 
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-
     .card-payout {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-bottom: 16px;
-      padding: 16px;
-      background: rgba(255, 255, 255, 0.03);
-      border-radius: 8px;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-around;
+      background: var(--fill-tertiary);
     }
 
     .payout-item {
@@ -216,78 +211,99 @@
 
     .payout-label {
       font-size: 11px;
-      color: var(--text-dim);
+      color: var(--text-secondary);
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.6px;
+      font-weight: 600;
       margin-bottom: 4px;
     }
 
     .payout-value {
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
 
     .card-progress {
+      padding: 12px 20px;
       display: flex;
+      justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-bottom: 16px;
+      background: rgba(0, 0, 0, 0.2);
     }
 
     .progress-text {
       font-size: 14px;
-      color: var(--text-dim);
-      white-space: nowrap;
+      color: var(--text-secondary);
     }
 
     .cash-chance {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 14px;
-      background: rgba(59, 130, 246, 0.15);
-      border-radius: 8px;
+      padding: 8px 14px;
+      background: rgba(10, 132, 255, 0.15);
+      border-radius: 10px;
       font-size: 15px;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--blue);
+      font-variant-numeric: tabular-nums;
     }
 
-    .trend-arrow {
-      font-size: 12px;
+    .ring-container {
+      position: relative;
+      width: 36px;
+      height: 36px;
+    }
+
+    .ring-bg, .ring-fill {
+      position: absolute;
+      inset: 0;
+    }
+
+    .ring-fill circle {
+      transition: stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .picks {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      padding: 8px;
     }
 
     .pick {
-      background: rgba(255, 255, 255, 0.03);
-      border-radius: 10px;
+      background: var(--bg-elevated);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-radius: 16px;
       padding: 16px;
-      border: 1px solid var(--border);
-      transition: all 0.2s;
+      margin: 8px;
+      border: 1px solid transparent;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .pick.flash {
+      animation: pick-flash 0.6s ease-out;
+    }
+
+    @keyframes pick-flash {
+      0%, 100% { background: var(--bg-elevated); }
+      50% { background: rgba(10, 132, 255, 0.3); }
     }
 
     .pick.live {
-      animation: live-pulse 3s ease-in-out infinite;
-    }
-
-    @keyframes live-pulse {
-      0%, 100% { border-color: var(--border); }
-      50% { border-color: rgba(59, 130, 246, 0.5); }
+      border-color: rgba(10, 132, 255, 0.3);
     }
 
     .pick.hit {
-      background: rgba(16, 185, 129, 0.1);
-      border-color: var(--green-dim);
+      background: rgba(48, 209, 88, 0.1);
+      border-color: var(--green);
     }
 
     .pick.dead {
-      background: rgba(239, 68, 68, 0.1);
-      border-color: var(--red-dim);
+      background: rgba(255, 69, 58, 0.1);
+      border-color: var(--red);
       opacity: 0.6;
     }
 
@@ -298,57 +314,87 @@
       margin-bottom: 12px;
     }
 
-    .pick-headshot {
-      width: 48px;
-      height: 48px;
+    .player-avatar {
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
-      background: var(--bg-card);
+      background: linear-gradient(135deg, var(--fill-tertiary), rgba(0, 0, 0, 0.3));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      flex-shrink: 0;
+      overflow: hidden;
+      border: 2px solid var(--separator);
+    }
+
+    .player-avatar img {
+      width: 100%;
+      height: 100%;
       object-fit: cover;
-      border: 2px solid var(--border);
     }
 
-    .pick-player {
+    .player-info {
       flex: 1;
+      min-width: 0;
     }
 
-    .pick-name {
-      font-size: 16px;
+    .player-name {
+      font-size: 17px;
       font-weight: 600;
       margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .pick-teams {
-      font-size: 13px;
-      color: var(--text-dim);
+    .player-team {
+      font-size: 14px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .team-logo {
+      width: 16px;
+      height: 16px;
+      object-fit: contain;
+    }
+
+    .pick-badges {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
     }
 
     .pick-badge {
       padding: 4px 8px;
       border-radius: 6px;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.3px;
+      letter-spacing: 0.5px;
     }
 
     .pick-badge.goblin {
-      background: rgba(139, 92, 246, 0.2);
-      color: var(--purple);
+      background: rgba(191, 90, 242, 0.2);
+      color: #bf5af2;
     }
 
     .pick-badge.demon {
-      background: rgba(239, 68, 68, 0.2);
+      background: rgba(255, 69, 58, 0.2);
       color: var(--red);
     }
 
     .pick-badge.promo {
-      background: rgba(245, 158, 11, 0.2);
+      background: rgba(255, 214, 10, 0.2);
       color: var(--amber);
     }
 
     .pick-prop {
-      font-size: 15px;
-      margin-bottom: 10px;
+      font-size: 16px;
+      margin-bottom: 12px;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -357,232 +403,187 @@
 
     .pick-stat {
       font-weight: 600;
-    }
-
-    .pick-line {
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
+      color: var(--text);
     }
 
     .pick-direction {
       padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 12px;
+      border-radius: 6px;
+      font-size: 13px;
       font-weight: 600;
+      color: var(--text);
     }
 
     .pick-direction.more {
-      background: rgba(16, 185, 129, 0.2);
-      color: var(--green);
+      background: rgba(48, 209, 88, 0.2);
     }
 
     .pick-direction.less {
-      background: rgba(239, 68, 68, 0.2);
-      color: var(--red);
+      background: rgba(255, 69, 58, 0.2);
     }
 
-    .pick-progress {
-      margin-bottom: 10px;
-    }
-
-    .progress-bar-container {
-      height: 8px;
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 4px;
-      overflow: hidden;
-      position: relative;
-    }
-
-    .progress-bar {
-      height: 100%;
-      border-radius: 4px;
-      transition: width 0.5s ease-out, background-color 0.3s;
-    }
-
-    .progress-bar.on-pace {
-      background: linear-gradient(90deg, var(--green-dim), var(--green));
-    }
-
-    .progress-bar.behind {
-      background: linear-gradient(90deg, var(--amber-dim), var(--amber));
-    }
-
-    .progress-bar.hit {
-      background: linear-gradient(90deg, var(--green-dim), var(--green));
-    }
-
-    .progress-bar.dead {
-      background: linear-gradient(90deg, var(--red-dim), var(--red));
-    }
-
-    .progress-label {
-      display: flex;
-      justify-content: space-between;
-      font-size: 13px;
-      margin-top: 6px;
+    .pick-line {
+      font-weight: 700;
+      font-size: 18px;
       font-variant-numeric: tabular-nums;
     }
 
-    .current-value {
-      font-weight: 700;
-    }
-
-    .pick-game {
-      font-size: 13px;
-      color: var(--text-dim);
-      margin-bottom: 8px;
+    .game-strip {
       display: flex;
       align-items: center;
       gap: 8px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+      padding: 8px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 8px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--red);
+      border-radius: 50%;
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.9); }
     }
 
     .game-score {
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text);
       font-variant-numeric: tabular-nums;
     }
 
-    .live-indicator {
-      display: inline-flex;
+    .progress-container {
+      margin-bottom: 12px;
+    }
+
+    .progress-labels {
+      display: flex;
+      justify-content: space-between;
       align-items: center;
-      gap: 4px;
-      color: var(--red);
-      font-weight: 600;
+      margin-bottom: 8px;
     }
 
-    .live-dot {
-      width: 6px;
-      height: 6px;
-      background: var(--red);
-      border-radius: 50%;
-      animation: blink 2s ease-in-out infinite;
+    .current-value {
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      transition: all 0.3s;
     }
 
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.3; }
+    .target-value {
+      font-size: 15px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-bar {
+      height: 8px;
+      background: var(--fill-tertiary);
+      border-radius: 4px;
+      overflow: visible;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .progress-fill.on-pace {
+      background: linear-gradient(90deg, var(--green), #32d858);
+      color: var(--green-glow);
+    }
+
+    .progress-fill.behind {
+      background: linear-gradient(90deg, var(--amber), #ffd830);
+      color: var(--amber-glow);
+    }
+
+    .progress-fill.hit {
+      background: linear-gradient(90deg, var(--green), #32d858);
+      color: var(--green-glow);
+    }
+
+    .progress-fill.dead {
+      background: linear-gradient(90deg, var(--red), #ff5542);
+      color: var(--red-glow);
+      box-shadow: none;
+    }
+
+    .progress-marker {
+      position: absolute;
+      top: -2px;
+      width: 4px;
+      height: 12px;
+      background: var(--text);
+      border-radius: 2px;
+      transform: translateX(-50%);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
     }
 
     .pick-footer {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       flex-wrap: wrap;
-      gap: 8px;
-      font-size: 13px;
     }
 
-    .hit-chance {
+    .hit-probability {
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      background: rgba(59, 130, 246, 0.15);
-      border-radius: 6px;
-      font-weight: 600;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(10, 132, 255, 0.15);
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
       color: var(--blue);
       font-variant-numeric: tabular-nums;
     }
 
-    .pick-flags {
+    .trend-arrow {
+      font-size: 14px;
+      transition: transform 0.3s;
+    }
+
+    .flags {
       display: flex;
       gap: 6px;
     }
 
     .flag {
       padding: 4px 8px;
-      border-radius: 4px;
+      border-radius: 6px;
       font-size: 11px;
       font-weight: 600;
-      background: rgba(245, 158, 11, 0.2);
+      background: rgba(255, 214, 10, 0.2);
       color: var(--amber);
-    }
-
-    .best-play {
-      background: linear-gradient(135deg, var(--bg-card) 0%, #1a1a2e 100%);
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-      border: 2px solid var(--border);
-    }
-
-    .best-play.play-now {
-      border-color: var(--green);
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, var(--bg-card) 100%);
-      animation: glow 3s ease-in-out infinite;
-    }
-
-    @keyframes glow {
-      0%, 100% { box-shadow: 0 0 20px rgba(16, 185, 129, 0.3); }
-      50% { box-shadow: 0 0 30px rgba(16, 185, 129, 0.5); }
-    }
-
-    .best-play.skip {
-      opacity: 0.5;
-      border-color: var(--red-dim);
-    }
-
-    .best-play-verdict {
-      display: inline-block;
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
-    }
-
-    .verdict-play-now {
-      background: var(--green);
-      color: #000;
-    }
-
-    .verdict-play {
-      background: var(--blue);
-      color: #fff;
-    }
-
-    .verdict-skip {
-      background: var(--red-dim);
-      color: #fff;
-    }
-
-    .best-play-headline {
-      font-size: 18px;
-      font-weight: 600;
-      margin-bottom: 8px;
-    }
-
-    .best-play-summary {
-      font-size: 14px;
-      color: var(--text-dim);
-      margin-bottom: 12px;
-      line-height: 1.6;
-    }
-
-    .best-play-stats {
-      display: flex;
-      gap: 16px;
-      font-size: 13px;
-      color: var(--text-dim);
-      flex-wrap: wrap;
     }
 
     .loading {
       text-align: center;
-      padding: 60px 20px;
-      color: var(--text-dim);
+      padding: 80px 20px;
     }
 
     .spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid var(--border);
+      width: 48px;
+      height: 48px;
+      border: 3px solid var(--fill-tertiary);
       border-top-color: var(--blue);
       border-radius: 50%;
       animation: spin 1s linear infinite;
-      margin: 0 auto 16px;
+      margin: 0 auto 20px;
     }
 
     @keyframes spin {
@@ -590,39 +591,60 @@
     }
 
     .error {
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid var(--red-dim);
-      border-radius: 8px;
+      background: rgba(255, 69, 58, 0.1);
+      border: 1px solid var(--red);
+      border-radius: 12px;
       padding: 16px;
-      margin: 16px 0;
+      margin: 20px 0;
       color: var(--red);
     }
 
     .empty {
       text-align: center;
-      padding: 60px 20px;
-      color: var(--text-dim);
+      padding: 80px 20px;
+      color: var(--text-secondary);
+    }
+
+    .confetti {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    @keyframes confetti-fall {
+      to {
+        transform: translateY(100vh) rotate(360deg);
+        opacity: 0;
+      }
     }
 
     @media (min-width: 768px) {
-      .picks {
+      .hero-title {
+        font-size: 48px;
+      }
+
+      .container {
         display: grid;
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+      }
+
+      .hero {
+        grid-column: 1 / -1;
+      }
+
+      .section-title {
+        grid-column: 1 / -1;
       }
     }
 
     @media (max-width: 390px) {
-      .container {
-        padding: 12px;
-      }
-      h1 {
-        font-size: 28px;
-      }
-      .hero {
-        padding: 20px;
-      }
       .hero-stat-value {
         font-size: 24px;
+      }
+
+      .player-name {
+        font-size: 16px;
       }
     }
   </style>
@@ -632,7 +654,7 @@
     <div id="app">
       <div class="loading">
         <div class="spinner"></div>
-        <p>Loading Parlay Live...</p>
+        <p>Loading live parlays...</p>
       </div>
     </div>
   </div>
