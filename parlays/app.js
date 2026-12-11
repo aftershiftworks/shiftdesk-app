@@ -37,6 +37,19 @@ const STAT_MAP = {
   'Saves': { key: 'saves', combos: ['saves', 'SV'] }
 };
 
+// Sport list for editing
+const SPORT_OPTIONS = ['NBA', 'NFL', 'NHL', 'NCAAB', 'NCAAF', 'MMA', 'Boxing', 'Tennis', 'Table Tennis', 'Esports', 'Soccer', 'Golf', 'Other'];
+
+// Stats by sport for editing
+const STATS_BY_SPORT = {
+  'NBA': ['Points', 'Rebounds', 'Assists', 'Pts+Rebs+Asts', 'Pts+Asts', 'Pts+Rebs', 'Rebs+Asts', '3-PT Made', 'Free Throws Attempted', 'Blks+Stls', 'Turnovers', 'Fantasy Score', 'Custom'],
+  'NFL': ['Pass Yards', 'Rush Yards', 'Receiving Yards', 'Receptions', 'Fantasy Score', 'Custom'],
+  'NHL': ['Shots On Goal', 'Saves', 'Fantasy Score', 'Custom'],
+  'NCAAB': ['Points', 'Rebounds', 'Assists', 'Pts+Rebs+Asts', 'Fantasy Score', 'Custom'],
+  'NCAAF': ['Pass Yards', 'Rush Yards', 'Receiving Yards', 'Receptions', 'Fantasy Score', 'Custom'],
+  'Other': ['Custom']
+};
+
 // State
 let state = {
   cards: [],
@@ -47,7 +60,13 @@ let state = {
   activeTab: 'today',
   lastPoll: null,
   pollTimer: null,
-  isHidden: false
+  isHidden: false,
+  owner: 'mike',
+  isEditMode: false,
+  pinUnlocked: false,
+  editingCard: null,
+  showPinPad: false,
+  pinAction: null
 };
 
 // Utility: Format currency
@@ -98,9 +117,69 @@ async function supabaseQuery(table, query = '') {
   return response.json();
 }
 
+// Call Supabase RPC
+async function supabaseRPC(funcName, params = {}) {
+  const url = `${SUPABASE_URL}/rest/v1/rpc/${funcName}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ ...params, p_owner: state.owner })
+  });
+  if (!response.ok) {
+    const errorText = await response.text();
+    if (errorText.includes('Wrong PIN')) {
+      throw new Error('Wrong PIN');
+    }
+    throw new Error(`RPC error: ${response.statusText} - ${errorText}`);
+  }
+  return response.json();
+}
+
+// PIN management
+async function checkPinStatus() {
+  return supabaseRPC('pp_pin_status');
+}
+
+async function setPin(newPin, oldPin = null) {
+  return supabaseRPC('pp_set_pin', { p_new_pin: newPin, p_old_pin: oldPin });
+}
+
+async function checkPin(pin) {
+  return supabaseRPC('pp_check_pin', { p_pin: pin });
+}
+
+async function saveCard(pin, cardData, picks) {
+  return supabaseRPC('pp_save_card', { p_pin: pin, p_card: cardData, p_picks: picks });
+}
+
+async function deleteCard(pin, cardId) {
+  return supabaseRPC('pp_delete_card', { p_pin: pin, p_card_id: cardId });
+}
+
+async function setResult(pin, pickId, result, finalValue) {
+  return supabaseRPC('pp_set_result', { p_pin: pin, p_pick_id: pickId, p_result: result, p_final_value: finalValue });
+}
+
+// LocalStorage PIN management
+function getStoredPin() {
+  return localStorage.getItem(`parlays_pin_${state.owner}`);
+}
+
+function storePin(pin) {
+  localStorage.setItem(`parlays_pin_${state.owner}`, pin);
+}
+
+function clearStoredPin() {
+  localStorage.removeItem(`parlays_pin_${state.owner}`);
+}
+
 // Fetch cards for a slate date
 async function fetchCards(slateDate) {
-  return supabaseQuery('pp_cards', `slate_date=eq.${slateDate}&order=placed_at.desc`);
+  return supabaseQuery('pp_cards', `slate_date=eq.${slateDate}&owner=eq.${state.owner}&order=placed_at.desc`);
 }
 
 // Fetch picks for cards
@@ -112,6 +191,7 @@ async function fetchPicks(cardIds) {
 
 // Fetch best plays
 async function fetchBestPlays(slateDate) {
+  // Best plays don't have owner filter - they're shared recommendations
   return supabaseQuery('pp_best_plays', `slate_date=eq.${slateDate}&order=created_at.desc`);
 }
 
@@ -718,15 +798,209 @@ function renderRing(percentage) {
   `;
 }
 
+// Render PIN pad
+function renderPinPad() {
+  const isNewPin = state.pinAction === 'create';
+  const title = isNewPin ? 'Create your PIN' : 'Enter PIN';
+  const subtitle = isNewPin ? '4-8 digits' : '';
+  
+  return `
+    <div class="pin-overlay" onclick="if(event.target === this) closePinPad()">
+      <div class="pin-pad">
+        <div class="pin-pad-header">
+          <h3>${title}</h3>
+          ${subtitle ? `<p>${subtitle}</p>` : ''}
+          <button class="pin-close" onclick="closePinPad()">✕</button>
+        </div>
+        <div class="pin-display">
+          <span id="pinDisplay"></span>
+        </div>
+        ${isNewPin ? '<div class="pin-confirm" id="pinConfirm" style="display:none"><p>Re-enter to confirm</p><span id="pinConfirmDisplay"></span></div>' : ''}
+        <div class="pin-grid">
+          ${[1,2,3,4,5,6,7,8,9,'←',0,'✓'].map(key => 
+            `<button class="pin-key" onclick="handlePinKey('${key}')">${key}</button>`
+          ).join('')}
+        </div>
+        <div class="pin-error" id="pinError"></div>
+      </div>
+    </div>
+  `;
+}
+
+// Render card form
+function renderCardForm(card = null) {
+  const isNew = !card;
+  const title = isNew ? 'Add Card' : 'Edit Card';
+  
+  const cardData = card || {
+    label: '',
+    play_type: 'Power',
+    stake: '',
+    multiplier: '',
+    to_win: '',
+    picks: []
+  };
+  
+  return `
+    <div class="form-overlay" onclick="if(event.target === this) closeCardForm()">
+      <div class="card-form">
+        <div class="form-header">
+          <h3>${title}</h3>
+          <button class="form-close" onclick="closeCardForm()">✕</button>
+        </div>
+        <div class="form-body">
+          <div class="form-group">
+            <label>Label</label>
+            <input type="text" id="cardLabel" value="${cardData.label || ''}" placeholder="e.g., Friday Night Slate">
+          </div>
+          
+          <div class="form-group">
+            <label>Type</label>
+            <div class="type-toggle">
+              <button class="type-btn ${cardData.play_type === 'Power' ? 'active' : ''}" onclick="setPlayType('Power')">Power</button>
+              <button class="type-btn ${cardData.play_type === 'Flex' ? 'active' : ''}" onclick="setPlayType('Flex')">Flex</button>
+            </div>
+          </div>
+          
+          <div class="form-row">
+            <div class="form-group">
+              <label>Stake</label>
+              <input type="number" id="cardStake" value="${cardData.stake || ''}" placeholder="10" min="0" step="1" oninput="updateToWin()">
+            </div>
+            <div class="form-group">
+              <label>Multiplier</label>
+              <input type="number" id="cardMultiplier" value="${cardData.multiplier || ''}" placeholder="10" min="1" step="0.1" oninput="updateToWin()">
+            </div>
+            <div class="form-group">
+              <label>To Win</label>
+              <input type="number" id="cardToWin" value="${cardData.to_win || ''}" readonly>
+            </div>
+          </div>
+          
+          <div class="form-section">
+            <div class="form-section-header">
+              <label>Picks</label>
+              <button class="btn-add-pick" onclick="addPickRow()">+ Add Pick</button>
+            </div>
+            <div id="picksContainer">
+              ${cardData.picks && cardData.picks.length > 0 
+                ? cardData.picks.map((pick, i) => renderPickRow(pick, i)).join('')
+                : renderPickRow(null, 0)
+              }
+            </div>
+          </div>
+          
+          <div class="form-actions">
+            <button class="btn btn-secondary" onclick="closeCardForm()">Cancel</button>
+            <button class="btn btn-primary" onclick="submitCard()">Save Card</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Render pick row in form
+function renderPickRow(pick = null, index = 0) {
+  const pickData = pick || {
+    sport: 'NBA',
+    player: '',
+    stat: 'Points',
+    line: '',
+    direction: 'more',
+    line_type: 'standard',
+    game_start: ''
+  };
+  
+  // Map sport from database format to form format
+  let sportDisplay = pickData.sport.toUpperCase();
+  if (pickData.sport === 'cbb') sportDisplay = 'NCAAB';
+  if (pickData.sport === 'cfb') sportDisplay = 'NCAAF';
+  
+  const stats = STATS_BY_SPORT[sportDisplay] || STATS_BY_SPORT['Other'];
+  
+  return `
+    <div class="pick-row" data-index="${index}">
+      <button class="btn-remove-pick" onclick="removePickRow(${index})" title="Remove pick">✕</button>
+      
+      <div class="pick-row-grid">
+        <div class="form-group">
+          <label>Sport</label>
+          <select class="pick-sport" data-index="${index}" onchange="updateStatOptions(${index})">
+            ${SPORT_OPTIONS.map(sport => 
+              `<option value="${sport}" ${sportDisplay === sport ? 'selected' : ''}>${sport}</option>`
+            ).join('')}
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Player</label>
+          <input type="text" class="pick-player" data-index="${index}" value="${pickData.player || ''}" placeholder="Player name">
+        </div>
+        
+        <div class="form-group">
+          <label>Stat</label>
+          <select class="pick-stat" data-index="${index}">
+            ${stats.map(stat => 
+              `<option value="${stat}" ${pickData.stat === stat ? 'selected' : ''}>${stat}</option>`
+            ).join('')}
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Line</label>
+          <input type="number" class="pick-line" data-index="${index}" value="${pickData.line || ''}" placeholder="0.5" step="0.5">
+        </div>
+        
+        <div class="form-group">
+          <label>Direction</label>
+          <div class="direction-toggle">
+            <button class="dir-btn ${pickData.direction === 'more' ? 'active' : ''}" onclick="setDirection(${index}, 'more')">More</button>
+            <button class="dir-btn ${pickData.direction === 'less' ? 'active' : ''}" onclick="setDirection(${index}, 'less')">Less</button>
+          </div>
+        </div>
+        
+        <div class="form-group">
+          <label>Line Type</label>
+          <select class="pick-line-type" data-index="${index}">
+            <option value="standard" ${pickData.line_type === 'standard' ? 'selected' : ''}>Standard</option>
+            <option value="goblin" ${pickData.line_type === 'goblin' ? 'selected' : ''}>Goblin</option>
+            <option value="demon" ${pickData.line_type === 'demon' ? 'selected' : ''}>Demon</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Game Start (optional)</label>
+          <input type="datetime-local" class="pick-game-start" data-index="${index}" value="${pickData.game_start || ''}">
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 // Render app
 function render() {
   const app = document.getElementById('app');
   
+  // Show PIN pad overlay
+  if (state.showPinPad) {
+    app.innerHTML = renderPinPad();
+    return;
+  }
+  
+  // Show card form overlay
+  if (state.editingCard) {
+    app.innerHTML = renderCardForm(state.editingCard);
+    return;
+  }
+  
   if (state.cards.length === 0) {
     app.innerHTML = `
+      ${state.isEditMode ? '<button class="btn-add-card-floating" onclick="openCardForm()">+ Add Card</button>' : ''}
       <div class="empty">
         <h2>No cards for today</h2>
         <p>Check back when there are slates!</p>
+        ${!state.isEditMode ? '<button class="btn btn-secondary" onclick="openEditMode()" style="margin-top: 20px">Edit</button>' : ''}
       </div>
     `;
     return;
@@ -744,9 +1018,21 @@ function render() {
   });
   
   app.innerHTML = `
+    ${state.isEditMode ? '<button class="btn-add-card-floating" onclick="openCardForm()">+ Add Card</button>' : ''}
+    
     <div class="hero">
-      <div class="hero-title">Parlay Live</div>
-      <div class="hero-subtitle">${formatDate(new Date())} · ${state.cards.length} ${state.cards.length === 1 ? 'card' : 'cards'}</div>
+      <div class="hero-header">
+        <div>
+          <div class="hero-title">Parlay Live</div>
+          <div class="hero-subtitle">${formatDate(new Date())} · ${state.cards.length} ${state.cards.length === 1 ? 'card' : 'cards'}</div>
+        </div>
+        <div class="hero-actions">
+          ${state.isEditMode 
+            ? '<button class="btn btn-secondary" onclick="lockEditMode()">🔒 Lock</button>'
+            : '<button class="btn btn-secondary" onclick="openEditMode()">Edit</button>'
+          }
+        </div>
+      </div>
       <div class="hero-stats">
         <div class="hero-stat">
           <div class="hero-stat-label">At Risk</div>
@@ -894,7 +1180,13 @@ function renderCard(card) {
           <div class="card-title">${card.label || `${card.play_type || 'Card'} ${card.multiplier ? card.multiplier + 'x' : ''}`}</div>
           <div class="card-time">${formatDate(card.placed_at)}</div>
         </div>
-        <div class="card-badge ${statusClass}">${statusLabel}</div>
+        <div class="card-header-actions">
+          ${state.isEditMode ? `
+            <button class="btn-icon" onclick="openCardForm('${card.id}')" title="Edit">✏️</button>
+            <button class="btn-icon" onclick="confirmDeleteCard('${card.id}')" title="Delete">🗑️</button>
+          ` : ''}
+          <div class="card-badge ${statusClass}">${statusLabel}</div>
+        </div>
       </div>
       
       ${payoutItems.length > 0 ? `
@@ -1053,6 +1345,12 @@ function renderPick(pick) {
         <div class="flags">
           ${computed.pace && computed.pace > pick.line * 1.15 ? '<span class="flag">🔥 On Fire</span>' : ''}
         </div>
+        ${state.isEditMode && !pick.espn_event_id && status !== 'hit' && status !== 'dead' ? `
+          <div class="manual-result-buttons">
+            <button class="btn-result btn-hit" onclick="setPickResult('${pick.id}', 'hit')">Hit</button>
+            <button class="btn-result btn-miss" onclick="setPickResult('${pick.id}', 'dead')">Miss</button>
+          </div>
+        ` : ''}
       </div>
     </div>
   `;
@@ -1069,6 +1367,392 @@ function renderError(error) {
   `;
 }
 
+// PIN pad state
+let pinInput = '';
+let pinConfirmInput = '';
+
+// PIN pad handlers
+window.handlePinKey = function(key) {
+  const isCreating = state.pinAction === 'create';
+  const isConfirming = isCreating && pinInput.length >= 4;
+  
+  if (key === '←') {
+    if (isConfirming) {
+      pinConfirmInput = pinConfirmInput.slice(0, -1);
+      document.getElementById('pinConfirmDisplay').textContent = '•'.repeat(pinConfirmInput.length);
+    } else {
+      pinInput = pinInput.slice(0, -1);
+      document.getElementById('pinDisplay').textContent = '•'.repeat(pinInput.length);
+    }
+  } else if (key === '✓') {
+    handlePinSubmit();
+  } else {
+    if (isConfirming) {
+      if (pinConfirmInput.length < 8) {
+        pinConfirmInput += key;
+        document.getElementById('pinConfirmDisplay').textContent = '•'.repeat(pinConfirmInput.length);
+      }
+    } else {
+      if (pinInput.length < 8) {
+        pinInput += key;
+        document.getElementById('pinDisplay').textContent = '•'.repeat(pinInput.length);
+        
+        if (isCreating && pinInput.length >= 4) {
+          const confirmEl = document.getElementById('pinConfirm');
+          if (confirmEl) {
+            confirmEl.style.display = 'block';
+          }
+        }
+      }
+    }
+  }
+  
+  document.getElementById('pinError').textContent = '';
+};
+
+window.handlePinSubmit = async function() {
+  const errorEl = document.getElementById('pinError');
+  
+  if (state.pinAction === 'create') {
+    if (pinInput.length < 4) {
+      errorEl.textContent = 'PIN must be at least 4 digits';
+      return;
+    }
+    if (pinInput !== pinConfirmInput) {
+      errorEl.textContent = 'PINs do not match';
+      return;
+    }
+    
+    try {
+      await setPin(pinInput, null);
+      storePin(pinInput);
+      state.pinUnlocked = true;
+      state.isEditMode = true;
+      closePinPad();
+      render();
+    } catch (error) {
+      errorEl.textContent = error.message;
+    }
+  } else if (state.pinAction === 'unlock') {
+    try {
+      const isValid = await checkPin(pinInput);
+      if (isValid) {
+        storePin(pinInput);
+        state.pinUnlocked = true;
+        state.isEditMode = true;
+        closePinPad();
+        render();
+      } else {
+        errorEl.textContent = 'Wrong PIN';
+      }
+    } catch (error) {
+      errorEl.textContent = error.message;
+    }
+  }
+};
+
+window.closePinPad = function() {
+  state.showPinPad = false;
+  pinInput = '';
+  pinConfirmInput = '';
+  render();
+};
+
+window.openEditMode = async function() {
+  try {
+    const hasPin = await checkPinStatus();
+    const storedPin = getStoredPin();
+    
+    if (!hasPin) {
+      state.pinAction = 'create';
+      state.showPinPad = true;
+    } else if (storedPin) {
+      try {
+        const isValid = await checkPin(storedPin);
+        if (isValid) {
+          state.pinUnlocked = true;
+          state.isEditMode = true;
+        } else {
+          clearStoredPin();
+          state.pinAction = 'unlock';
+          state.showPinPad = true;
+        }
+      } catch (err) {
+        console.error('Error validating stored PIN:', err);
+        state.pinAction = 'unlock';
+        state.showPinPad = true;
+      }
+    } else {
+      state.pinAction = 'unlock';
+      state.showPinPad = true;
+    }
+  } catch (err) {
+    console.error('Error in openEditMode:', err);
+    state.pinAction = 'unlock';
+    state.showPinPad = true;
+  }
+  
+  render();
+};
+
+window.lockEditMode = function() {
+  state.isEditMode = false;
+  state.pinUnlocked = false;
+  render();
+};
+
+// Card form handlers
+window.openCardForm = function(cardId = null) {
+  if (cardId) {
+    const card = state.cards.find(c => c.id === cardId);
+    if (card) {
+      state.editingCard = { ...card, picks: [...card.picks] };
+    }
+  } else {
+    state.editingCard = {
+      label: '',
+      play_type: 'Power',
+      stake: '',
+      multiplier: '',
+      to_win: '',
+      picks: [{
+        sport: 'NBA',
+        player: '',
+        stat: 'Points',
+        line: '',
+        direction: 'more',
+        line_type: 'standard',
+        game_start: ''
+      }]
+    };
+  }
+  render();
+};
+
+window.closeCardForm = function() {
+  state.editingCard = null;
+  render();
+};
+
+window.setPlayType = function(type) {
+  if (state.editingCard) {
+    state.editingCard.play_type = type;
+    render();
+  }
+};
+
+window.updateToWin = function() {
+  const stake = parseFloat(document.getElementById('cardStake').value) || 0;
+  const multiplier = parseFloat(document.getElementById('cardMultiplier').value) || 0;
+  const toWin = stake * multiplier;
+  document.getElementById('cardToWin').value = toWin > 0 ? toWin.toFixed(2) : '';
+};
+
+window.addPickRow = function() {
+  if (!state.editingCard) return;
+  
+  const newIndex = state.editingCard.picks.length;
+  state.editingCard.picks.push({
+    sport: 'NBA',
+    player: '',
+    stat: 'Points',
+    line: '',
+    direction: 'more',
+    line_type: 'standard',
+    game_start: ''
+  });
+  
+  // Add the new pick row to the DOM
+  const container = document.getElementById('picksContainer');
+  if (container) {
+    const newPick = state.editingCard.picks[newIndex];
+    container.insertAdjacentHTML('beforeend', renderPickRow(newPick, newIndex));
+  }
+};
+
+window.removePickRow = function(index) {
+  if (!state.editingCard) return;
+  
+  // Before removing, collect current form data to preserve it
+  const currentPicks = [];
+  document.querySelectorAll('.pick-row').forEach((row, i) => {
+    if (i !== index) {
+      const sport = row.querySelector('.pick-sport').value;
+      const player = row.querySelector('.pick-player').value;
+      const stat = row.querySelector('.pick-stat').value;
+      const line = row.querySelector('.pick-line').value;
+      const directionBtns = row.querySelectorAll('.dir-btn');
+      let direction = 'more';
+      directionBtns.forEach(btn => {
+        if (btn.classList.contains('active')) {
+          direction = btn.textContent.toLowerCase();
+        }
+      });
+      const lineType = row.querySelector('.pick-line-type').value;
+      const gameStart = row.querySelector('.pick-game-start').value;
+      
+      currentPicks.push({
+        sport,
+        player,
+        stat,
+        line,
+        direction,
+        line_type: lineType,
+        game_start: gameStart
+      });
+    }
+  });
+  
+  state.editingCard.picks = currentPicks;
+  render(); // Need full re-render to update indices
+};
+
+window.updateStatOptions = function(index) {
+  const sportSelect = document.querySelector(`.pick-sport[data-index="${index}"]`);
+  const statSelect = document.querySelector(`.pick-stat[data-index="${index}"]`);
+  
+  if (!sportSelect || !statSelect) return;
+  
+  const sport = sportSelect.value;
+  const stats = STATS_BY_SPORT[sport] || STATS_BY_SPORT['Other'];
+  
+  statSelect.innerHTML = stats.map(stat => 
+    `<option value="${stat}">${stat}</option>`
+  ).join('');
+};
+
+window.setDirection = function(index, direction) {
+  // This is handled by toggling active class in render
+  const buttons = document.querySelectorAll(`[onclick="setDirection(${index}, 'more')"], [onclick="setDirection(${index}, 'less')"]`);
+  buttons.forEach(btn => {
+    if (btn.textContent === (direction === 'more' ? 'More' : 'Less')) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+};
+
+// Collect form data
+function collectCardData() {
+  const label = document.getElementById('cardLabel').value;
+  const stake = parseFloat(document.getElementById('cardStake').value) || null;
+  const multiplier = parseFloat(document.getElementById('cardMultiplier').value) || null;
+  const toWin = parseFloat(document.getElementById('cardToWin').value) || null;
+  
+  const picks = [];
+  document.querySelectorAll('.pick-row').forEach((row, i) => {
+    const sport = row.querySelector('.pick-sport').value;
+    const player = row.querySelector('.pick-player').value;
+    const stat = row.querySelector('.pick-stat').value;
+    const line = parseFloat(row.querySelector('.pick-line').value);
+    const directionBtns = row.querySelectorAll('.dir-btn');
+    let direction = 'more';
+    directionBtns.forEach(btn => {
+      if (btn.classList.contains('active')) {
+        direction = btn.textContent.toLowerCase();
+      }
+    });
+    const lineType = row.querySelector('.pick-line-type').value;
+    const gameStart = row.querySelector('.pick-game-start').value || null;
+    
+    if (player && !isNaN(line)) {
+      // Map sport to lowercase database format
+      let sportCode = sport.toLowerCase();
+      if (sport === 'NCAAB') sportCode = 'cbb';
+      if (sport === 'NCAAF') sportCode = 'cfb';
+      
+      picks.push({
+        sport: sportCode,
+        player,
+        stat,
+        line,
+        direction,
+        line_type: lineType,
+        game_start: gameStart,
+        sort: i
+      });
+    }
+  });
+  
+  return { label, stake, multiplier, toWin, picks };
+}
+
+window.submitCard = async function() {
+  const data = collectCardData();
+  
+  if (data.picks.length === 0) {
+    alert('Please add at least one pick');
+    return;
+  }
+  
+  const pin = getStoredPin();
+  if (!pin) {
+    alert('PIN not found');
+    return;
+  }
+  
+  try {
+    const cardData = {
+      label: data.label,
+      play_type: state.editingCard.play_type,
+      stake: data.stake,
+      multiplier: data.multiplier,
+      to_win: data.toWin,
+      status: 'placed',
+      slate_date: getTodaySlateDate(),
+      notes: null
+    };
+    
+    if (state.editingCard.id) {
+      cardData.id = state.editingCard.id;
+    }
+    
+    await saveCard(pin, cardData, data.picks);
+    closeCardForm();
+    await updateData();
+  } catch (error) {
+    alert('Error saving card: ' + error.message);
+  }
+};
+
+window.confirmDeleteCard = async function(cardId) {
+  if (!confirm('Delete this card? This cannot be undone.')) {
+    return;
+  }
+  
+  const pin = getStoredPin();
+  if (!pin) {
+    alert('PIN not found');
+    return;
+  }
+  
+  try {
+    await deleteCard(pin, cardId);
+    await updateData();
+  } catch (error) {
+    alert('Error deleting card: ' + error.message);
+  }
+};
+
+window.setPickResult = async function(pickId, result) {
+  const pin = getStoredPin();
+  if (!pin) {
+    alert('PIN not found');
+    return;
+  }
+  
+  const pick = state.picks.find(p => p.id === pickId);
+  if (!pick) return;
+  
+  try {
+    await setResult(pin, pickId, result, null);
+    await updateData();
+  } catch (error) {
+    alert('Error setting result: ' + error.message);
+  }
+};
+
 // Handle visibility change
 document.addEventListener('visibilitychange', () => {
   state.isHidden = document.hidden;
@@ -1078,6 +1762,13 @@ document.addEventListener('visibilitychange', () => {
     if (state.pollTimer) clearTimeout(state.pollTimer);
   }
 });
+
+// Check for owner override in URL
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.has('owner')) {
+  state.owner = urlParams.get('owner');
+  console.log('Owner set to:', state.owner);
+}
 
 // Initialize
 updateData();
