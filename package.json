@@ -1,0 +1,23 @@
+{
+  "name": "shiftdesk-app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "sw.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aftershiftworks/shiftdesk-app.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/aftershiftworks/shiftdesk-app/issues"
+  },
+  "homepage": "https://github.com/aftershiftworks/shiftdesk-app#readme",
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
